@@ -1,7 +1,22 @@
 import type {
+  AnalysisAutoRunResult,
+  AnalysisMeta,
+  AnalysisPopulation,
+  AnalysisSubmitAllResult,
+  AnalysisTaskItem,
   AssignmentConflict,
   CalendarEventItem,
+  CalendarSyncRequest,
+  CalendarSyncResult,
+  CollectionBlueprint,
+  CollectionProtocolHints,
+  CollectionRow,
+  CollectionSyncDatasetResponse,
   DailyWorkLog,
+  DatasetAnalysisOptions,
+  DatasetItem,
+  DatasetMeta,
+  DatasetPreview,
   DepartmentRoster,
   DocumentCatalog,
   DocumentItem,
@@ -9,14 +24,23 @@ import type {
   MonthlyWorkReport,
   PendingChange,
   PersonalAvailability,
+  ProjectCollectionResponse,
   ProjectItem,
   ProjectMember,
   ProjectMeta,
   ProjectOwnerCandidate,
+  ProjectStudyProfileResponse,
+  ProjectTestStage,
+  ProjectTestStagePayload,
+  ProjectVisitNode,
+  ProjectVisitNodeInput,
   ScheduleMeta,
+  StudyProfileCatalog,
+  StudyProfileConfig,
   SubiPermissions,
   SubiUser,
   TrainingInstrument,
+  VisitTemplate,
 } from './types';
 
 const SUBI_API = '/api';
@@ -153,10 +177,457 @@ export function getProjectMembers(
   return subiFetch<ProjectMember[]>(`/projects/${projectId}/members`, token);
 }
 
+export function getProjectMemberCandidates(
+  token: string,
+  projectId: number
+): Promise<ProjectOwnerCandidate[]> {
+  return subiFetch<ProjectOwnerCandidate[]>(
+    `/projects/${projectId}/member-candidates`,
+    token
+  );
+}
+
+export function updateProjectMembers(
+  token: string,
+  projectId: number,
+  employeeIds: string[]
+): Promise<ProjectMember[]> {
+  return subiFetch<ProjectMember[]>(`/projects/${projectId}/members`, token, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ employee_ids: employeeIds }),
+  });
+}
+
 export function getProjectOwnerCandidates(
   token: string
 ): Promise<ProjectOwnerCandidate[]> {
   return subiFetch<ProjectOwnerCandidate[]>('/projects/owner-candidates', token);
+}
+
+/* ── Study Classification & Modular Profile ── */
+export function getStudyProfileCatalog(
+  token: string
+): Promise<StudyProfileCatalog> {
+  return subiFetch<StudyProfileCatalog>('/study-profiles/catalog', token);
+}
+
+export function getProjectStudyProfile(
+  token: string,
+  projectId: number
+): Promise<ProjectStudyProfileResponse> {
+  return subiFetch<ProjectStudyProfileResponse>(
+    `/projects/${projectId}/study-profile`,
+    token
+  );
+}
+
+export function updateProjectStudyProfile(
+  token: string,
+  projectId: number,
+  payload: Partial<StudyProfileConfig>
+): Promise<ProjectStudyProfileResponse> {
+  return subiFetch<ProjectStudyProfileResponse>(
+    `/projects/${projectId}/study-profile`,
+    token,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function updateProjectCategory(
+  token: string,
+  projectId: number,
+  payload: { project_category: string; apply_default_modules?: boolean }
+): Promise<ProjectStudyProfileResponse> {
+  return subiFetch<ProjectStudyProfileResponse>(
+    `/projects/${projectId}/category`,
+    token,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+/* ── Visit Nodes & Calendar Sync ── */
+export function listVisitTemplates(token: string): Promise<VisitTemplate[]> {
+  return subiFetch<VisitTemplate[]>('/visit-templates', token);
+}
+
+export function listProjectVisitNodes(
+  token: string,
+  projectId: number
+): Promise<ProjectVisitNode[]> {
+  return subiFetch<ProjectVisitNode[]>(`/projects/${projectId}/visit-nodes`, token);
+}
+
+export function replaceProjectVisitNodes(
+  token: string,
+  projectId: number,
+  nodes: ProjectVisitNodeInput[]
+): Promise<ProjectVisitNode[]> {
+  return subiFetch<ProjectVisitNode[]>(`/projects/${projectId}/visit-nodes`, token, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nodes }),
+  });
+}
+
+export function applyVisitTemplate(
+  token: string,
+  projectId: number,
+  templateId: number
+): Promise<{ message: string; count: number }> {
+  const qs = new URLSearchParams({ template_id: String(templateId) });
+  return subiFetch<{ message: string; count: number }>(
+    `/projects/${projectId}/visit-nodes/apply-template?${qs.toString()}`,
+    token,
+    { method: 'POST' }
+  );
+}
+
+export function syncProjectCalendar(
+  token: string,
+  projectId: number,
+  payload: CalendarSyncRequest
+): Promise<CalendarSyncResult> {
+  return subiFetch<CalendarSyncResult>(`/projects/${projectId}/calendar/sync`, token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+/* ── Project Test Stages ── */
+export function listProjectTestStaff(
+  token: string,
+  projectId: number
+): Promise<ProjectOwnerCandidate[]> {
+  return subiFetch<ProjectOwnerCandidate[]>(
+    `/projects/${projectId}/test-staff`,
+    token
+  );
+}
+
+export function listProjectTestStages(
+  token: string,
+  projectId: number
+): Promise<ProjectTestStage[]> {
+  return subiFetch<ProjectTestStage[]>(`/projects/${projectId}/test-stages`, token);
+}
+
+export function createProjectTestStage(
+  token: string,
+  projectId: number,
+  payload: ProjectTestStagePayload
+): Promise<ProjectTestStage> {
+  return subiFetch<ProjectTestStage>(`/projects/${projectId}/test-stages`, token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateProjectTestStage(
+  token: string,
+  projectId: number,
+  stageId: number,
+  payload: Partial<ProjectTestStagePayload>
+): Promise<ProjectTestStage> {
+  return subiFetch<ProjectTestStage>(
+    `/projects/${projectId}/test-stages/${stageId}`,
+    token,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function deleteProjectTestStage(
+  token: string,
+  projectId: number,
+  stageId: number
+): Promise<{ message: string }> {
+  return subiFetch<{ message: string }>(
+    `/projects/${projectId}/test-stages/${stageId}`,
+    token,
+    { method: 'DELETE' }
+  );
+}
+
+/* ── Datasets & Analysis Population ── */
+export function getAnalysisPopulation(
+  token: string,
+  projectId: number
+): Promise<AnalysisPopulation> {
+  return subiFetch<AnalysisPopulation>(
+    `/projects/${projectId}/analysis-population`,
+    token
+  );
+}
+
+export function updateAnalysisPopulation(
+  token: string,
+  projectId: number,
+  excludedSubjectIds: string[]
+): Promise<AnalysisPopulation> {
+  return subiFetch<AnalysisPopulation>(
+    `/projects/${projectId}/analysis-population`,
+    token,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ excluded_subject_ids: excludedSubjectIds }),
+    }
+  );
+}
+
+export function getDatasetsMeta(
+  token: string,
+  projectId: number
+): Promise<DatasetMeta> {
+  return subiFetch<DatasetMeta>(`/projects/${projectId}/datasets/meta`, token);
+}
+
+export function listProjectDatasets(
+  token: string,
+  projectId: number
+): Promise<DatasetItem[]> {
+  return subiFetch<DatasetItem[]>(`/projects/${projectId}/datasets`, token);
+}
+
+export function getProjectDataset(
+  token: string,
+  projectId: number,
+  datasetId: number
+): Promise<DatasetItem> {
+  return subiFetch<DatasetItem>(
+    `/projects/${projectId}/datasets/${datasetId}`,
+    token
+  );
+}
+
+export async function uploadProjectDataset(
+  token: string,
+  projectId: number,
+  params: { name: string; datasetType: string; file: File }
+): Promise<DatasetItem> {
+  const form = new FormData();
+  form.append('name', params.name);
+  form.append('dataset_type', params.datasetType);
+  form.append('file', params.file);
+  const res = await fetch(`${SUBI_API}/projects/${projectId}/datasets`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as DatasetItem;
+}
+
+export async function replaceProjectDatasetFile(
+  token: string,
+  projectId: number,
+  datasetId: number,
+  file: File
+): Promise<DatasetItem> {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch(
+    `${SUBI_API}/projects/${projectId}/datasets/${datasetId}/replace`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as DatasetItem;
+}
+
+export function previewProjectDataset(
+  token: string,
+  projectId: number,
+  datasetId: number,
+  sheetName: string
+): Promise<DatasetPreview> {
+  const qs = new URLSearchParams({ sheet_name: sheetName });
+  return subiFetch<DatasetPreview>(
+    `/projects/${projectId}/datasets/${datasetId}/preview?${qs.toString()}`,
+    token
+  );
+}
+
+export function updateProjectDataset(
+  token: string,
+  projectId: number,
+  datasetId: number,
+  payload: Record<string, unknown>
+): Promise<DatasetItem> {
+  return subiFetch<DatasetItem>(
+    `/projects/${projectId}/datasets/${datasetId}`,
+    token,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function deleteProjectDataset(
+  token: string,
+  projectId: number,
+  datasetId: number
+): Promise<{ message: string }> {
+  return subiFetch<{ message: string }>(
+    `/projects/${projectId}/datasets/${datasetId}`,
+    token,
+    { method: 'DELETE' }
+  );
+}
+
+/* ── Analysis Tasks & Review ── */
+export function getAnalysisMeta(
+  token: string,
+  projectId: number
+): Promise<AnalysisMeta> {
+  return subiFetch<AnalysisMeta>(`/projects/${projectId}/analysis/meta`, token);
+}
+
+export function getDatasetAnalysisOptions(
+  token: string,
+  projectId: number,
+  datasetId: number
+): Promise<DatasetAnalysisOptions> {
+  return subiFetch<DatasetAnalysisOptions>(
+    `/projects/${projectId}/datasets/${datasetId}/analysis-options`,
+    token
+  );
+}
+
+export function listAnalysisTasks(
+  token: string,
+  projectId: number
+): Promise<AnalysisTaskItem[]> {
+  return subiFetch<AnalysisTaskItem[]>(`/projects/${projectId}/analysis`, token);
+}
+
+export function createAnalysisTask(
+  token: string,
+  projectId: number,
+  payload: Record<string, unknown>
+): Promise<AnalysisTaskItem> {
+  return subiFetch<AnalysisTaskItem>(`/projects/${projectId}/analysis`, token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function executeAnalysisTask(
+  token: string,
+  projectId: number,
+  taskId: number
+): Promise<AnalysisTaskItem> {
+  return subiFetch<AnalysisTaskItem>(
+    `/projects/${projectId}/analysis/${taskId}/execute`,
+    token,
+    { method: 'POST' }
+  );
+}
+
+export function runAutoPairedAnalysis(
+  token: string,
+  projectId: number,
+  rerunExisting = true
+): Promise<AnalysisAutoRunResult> {
+  const qs = new URLSearchParams({
+    rerun_existing: rerunExisting ? 'true' : 'false',
+  });
+  return subiFetch<AnalysisAutoRunResult>(
+    `/projects/${projectId}/analysis/auto-paired?${qs.toString()}`,
+    token,
+    { method: 'POST' }
+  );
+}
+
+export function runAutoQuestionnaireAnalysis(
+  token: string,
+  projectId: number,
+  rerunExisting = true
+): Promise<AnalysisAutoRunResult> {
+  const qs = new URLSearchParams({
+    rerun_existing: rerunExisting ? 'true' : 'false',
+  });
+  return subiFetch<AnalysisAutoRunResult>(
+    `/projects/${projectId}/analysis/auto-questionnaire?${qs.toString()}`,
+    token,
+    { method: 'POST' }
+  );
+}
+
+export function submitAnalysisReview(
+  token: string,
+  projectId: number,
+  taskId: number
+): Promise<AnalysisTaskItem> {
+  return subiFetch<AnalysisTaskItem>(
+    `/projects/${projectId}/analysis/${taskId}/submit-review`,
+    token,
+    { method: 'POST' }
+  );
+}
+
+export function submitAllAnalysisReviews(
+  token: string,
+  projectId: number
+): Promise<AnalysisSubmitAllResult> {
+  return subiFetch<AnalysisSubmitAllResult>(
+    `/projects/${projectId}/analysis/submit-review`,
+    token,
+    { method: 'POST' }
+  );
+}
+
+export function reviewAnalysisTask(
+  token: string,
+  projectId: number,
+  taskId: number,
+  payload: { action: 'approve' | 'reject'; comment: string }
+): Promise<AnalysisTaskItem> {
+  return subiFetch<AnalysisTaskItem>(
+    `/projects/${projectId}/analysis/${taskId}/review`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function deleteAnalysisTask(
+  token: string,
+  projectId: number,
+  taskId: number
+): Promise<{ message: string }> {
+  return subiFetch<{ message: string }>(
+    `/projects/${projectId}/analysis/${taskId}`,
+    token,
+    { method: 'DELETE' }
+  );
 }
 
 /* ── Documents ── */
@@ -474,5 +945,183 @@ export function queryBffQualificationsByInstrument(
   return subiFetch<Record<string, unknown>>(
     `/integrations/training/qualifications/by-instrument?${qs.toString()}`,
     token
+  );
+}
+
+/* ── M2: Study Data Collection Blueprint & Office-Like Spreadsheet ── */
+export function getProjectCollection(
+  token: string,
+  projectId: number
+): Promise<ProjectCollectionResponse> {
+  return subiFetch<ProjectCollectionResponse>(
+    `/projects/${projectId}/collection`,
+    token
+  );
+}
+
+export function extractCollectionHints(
+  token: string,
+  projectId: number,
+  documentIds: number[]
+): Promise<CollectionProtocolHints> {
+  return subiFetch<CollectionProtocolHints>(
+    `/projects/${projectId}/collection/extract-hints`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document_ids: documentIds }),
+    }
+  );
+}
+
+export function generateCollectionBlueprint(
+  token: string,
+  projectId: number,
+  payload: {
+    visit_codes?: string[];
+    preserve_data?: boolean;
+    protocol_hints?: Record<string, unknown>;
+    source_doc_ids?: number[];
+  }
+): Promise<ProjectCollectionResponse> {
+  return subiFetch<ProjectCollectionResponse>(
+    `/projects/${projectId}/collection/generate-blueprint`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function saveCollectionBlueprint(
+  token: string,
+  projectId: number,
+  blueprint: CollectionBlueprint
+): Promise<ProjectCollectionResponse> {
+  return subiFetch<ProjectCollectionResponse>(
+    `/projects/${projectId}/collection/blueprint`,
+    token,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ blueprint }),
+    }
+  );
+}
+
+export function saveCollectionData(
+  token: string,
+  projectId: number,
+  payload: {
+    sheet_key?: string;
+    rows?: CollectionRow[];
+    sheets?: Record<string, CollectionRow[]>;
+  }
+): Promise<ProjectCollectionResponse> {
+  return subiFetch<ProjectCollectionResponse>(
+    `/projects/${projectId}/collection/data`,
+    token,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+async function fetchSubiBlob(
+  path: string,
+  token: string
+): Promise<{ blob: Blob; filename: string; headers: Headers }> {
+  const res = await fetch(`${SUBI_API}${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
+  const cd = res.headers.get('Content-Disposition') || '';
+  const utf8Match = cd.match(/filename\*=UTF-8''([^;]+)/i);
+  const plainMatch = cd.match(/filename="?([^";]+)"?/i);
+  const filename = utf8Match
+    ? decodeURIComponent(utf8Match[1])
+    : plainMatch
+    ? plainMatch[1]
+    : 'export.xlsx';
+  const blob = await res.blob();
+  return { blob, filename, headers: res.headers };
+}
+
+export function downloadCollectionTemplate(
+  token: string,
+  projectId: number,
+  prefillCount = 0
+): Promise<{ blob: Blob; filename: string; headers: Headers }> {
+  const qs = new URLSearchParams({ prefill_count: String(prefillCount) });
+  return fetchSubiBlob(
+    `/projects/${projectId}/collection/export-template?${qs.toString()}`,
+    token
+  );
+}
+
+export function downloadAnonymizedRawData(
+  token: string,
+  projectId: number,
+  options: {
+    excludeScreeningFailures?: boolean;
+    language?: 'en' | 'bilingual' | 'zh';
+  } = {}
+): Promise<{ blob: Blob; filename: string; headers: Headers }> {
+  const qs = new URLSearchParams({
+    exclude_screening_failures: String(options.excludeScreeningFailures ?? true),
+    language: options.language ?? 'en',
+  });
+  return fetchSubiBlob(
+    `/projects/${projectId}/collection/export-raw-data?${qs.toString()}`,
+    token
+  );
+}
+
+export async function importCollectionWorkbook(
+  token: string,
+  projectId: number,
+  file: File,
+  mode: 'replace' | 'merge' = 'replace'
+): Promise<ProjectCollectionResponse> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await fetch(
+    `${SUBI_API}/projects/${projectId}/collection/import-xlsx?mode=${mode}`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    }
+  );
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
+  return (await res.json()) as ProjectCollectionResponse;
+}
+
+export function syncCollectionSheetToDataset(
+  token: string,
+  projectId: number,
+  payload: {
+    sheet_key: string;
+    dataset_name?: string;
+    dataset_type?: string;
+  }
+): Promise<CollectionSyncDatasetResponse> {
+  return subiFetch<CollectionSyncDatasetResponse>(
+    `/projects/${projectId}/collection/sync-dataset`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
   );
 }

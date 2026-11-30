@@ -1,17 +1,24 @@
 import {
+  AppstoreAddOutlined,
   AppstoreOutlined,
   ArrowLeftOutlined,
+  BarChartOutlined,
+  CalendarOutlined,
+  DatabaseOutlined,
   DownloadOutlined,
   EditOutlined,
+  ExperimentOutlined,
   ExportOutlined,
   FileTextOutlined,
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
+  TableOutlined,
   TeamOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import {
+  Alert,
   Button,
   Descriptions,
   Drawer,
@@ -28,30 +35,66 @@ import {
   message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   createProject,
   downloadDocument,
+  getAnalysisMeta,
+  getAnalysisPopulation,
+  getDatasetsMeta,
   getProjectDetail,
+  getProjectMemberCandidates,
   getProjectMembers,
   getProjectMeta,
   getProjectOwnerCandidates,
+  getProjectStudyProfile,
+  getStudyProfileCatalog,
+  listAnalysisTasks,
+  listCalendarEvents,
   listDocuments,
+  listProjectDatasets,
+  listProjectTestStaff,
+  listProjectTestStages,
+  listProjectVisitNodes,
+  listVisitTemplates,
   updateProject,
+  updateProjectMembers,
 } from '../api/subiClient';
 import type {
+  AnalysisMeta,
+  AnalysisPopulation,
+  AnalysisTaskItem,
+  CalendarEventItem,
+  DatasetItem,
+  DatasetMeta,
   DocumentItem,
   ProjectItem,
   ProjectMember,
   ProjectMeta,
   ProjectOwnerCandidate,
+  ProjectStudyProfileResponse,
+  ProjectTestStage,
+  ProjectVisitNode,
+  StudyProfileCatalog,
+  VisitTemplate,
 } from '../api/types';
+import { ProjectAnalysisTab } from '../components/ProjectAnalysisTab';
+import { ProjectCollectionTab } from '../components/ProjectCollectionTab';
+import { ProjectDatasetsTab } from '../components/ProjectDatasetsTab';
+import {
+  MODULE_SHORT_LABELS,
+  ProjectStudyProfileTab,
+  categoryBadgeTone,
+} from '../components/ProjectStudyProfileTab';
+import { ProjectTestStagesTab } from '../components/ProjectTestStagesTab';
+import { ProjectVisitScheduleTab } from '../components/ProjectVisitScheduleTab';
 import {
   StatusPill,
   projectStatusTone,
   reportProgressTone,
 } from '../components/StatusPill';
 import { useAuthStore } from '../store/authStore';
+import { formatStaffLabel } from '../utils/projectScheduleHelpers';
 
 function getLegacySubiUrl(): string {
   if (typeof window === 'undefined') return 'http://127.0.0.1:8510';
@@ -127,13 +170,35 @@ export function ProjectsPage({
   const { subiToken, permissions, subiUser } = useAuthStore();
 
   const [statusFilter, setStatusFilter] = useState<string>('全部');
+  const [categoryFilter, setCategoryFilter] = useState<string>('全部');
   const [searchText, setSearchText] = useState('');
   const [viewMode, setViewMode] = useState<'card' | 'table'>('card');
 
   const [detail, setDetail] = useState<ProjectItem | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [workflowLoading, setWorkflowLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState<string>('overview');
+  const [studyCatalog, setStudyCatalog] = useState<StudyProfileCatalog | null>(null);
+  const [studyProfileData, setStudyProfileData] =
+    useState<ProjectStudyProfileResponse | null>(null);
   const [projectDocs, setProjectDocs] = useState<DocumentItem[]>([]);
   const [projectMembers, setProjectMembers] = useState<ProjectMember[]>([]);
+  const [visitTemplates, setVisitTemplates] = useState<VisitTemplate[]>([]);
+  const [visitNodes, setVisitNodes] = useState<ProjectVisitNode[]>([]);
+  const [testStaff, setTestStaff] = useState<ProjectOwnerCandidate[]>([]);
+  const [testStages, setTestStages] = useState<ProjectTestStage[]>([]);
+  const [projectCalendarEvents, setProjectCalendarEvents] = useState<CalendarEventItem[]>([]);
+  const [projectDatasets, setProjectDatasets] = useState<DatasetItem[]>([]);
+  const [datasetMeta, setDatasetMeta] = useState<DatasetMeta | null>(null);
+  const [analysisPopulation, setAnalysisPopulation] = useState<AnalysisPopulation | null>(null);
+  const [analysisMeta, setAnalysisMeta] = useState<AnalysisMeta | null>(null);
+  const [analysisTasks, setAnalysisTasks] = useState<AnalysisTaskItem[]>([]);
+
+  const [memberDrawerOpen, setMemberDrawerOpen] = useState(false);
+  const [memberCandidates, setMemberCandidates] = useState<ProjectOwnerCandidate[]>([]);
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [loadingMemberCandidates, setLoadingMemberCandidates] = useState(false);
+  const [savingMembers, setSavingMembers] = useState(false);
 
   const [meta, setMeta] = useState<ProjectMeta | null>(null);
   const [ownerCandidates, setOwnerCandidates] = useState<ProjectOwnerCandidate[]>([]);
@@ -147,48 +212,152 @@ export function ProjectsPage({
       permissions?.is_project_lead
   );
 
-  // 加载元数据
+  // 加载元数据与访视模板
   useEffect(() => {
     if (!subiToken) return;
     void getProjectMeta(subiToken).then(setMeta).catch(() => null);
     void getProjectOwnerCandidates(subiToken)
       .then(setOwnerCandidates)
       .catch(() => []);
+    void listVisitTemplates(subiToken)
+      .then(setVisitTemplates)
+      .catch(() => []);
+    void getStudyProfileCatalog(subiToken)
+      .then(setStudyCatalog)
+      .catch(() => null);
   }, [subiToken]);
 
-  // 加载单个项目详情
+  const loadProjectDetailBundle = useCallback(
+    async (projectId: number, opts?: { silent?: boolean }) => {
+      if (!subiToken) return;
+      if (opts?.silent) {
+        setWorkflowLoading(true);
+      } else {
+        setDetailLoading(true);
+      }
+      try {
+        const [
+          proj,
+          docs,
+          members,
+          nodes,
+          staff,
+          stages,
+          events,
+          dsList,
+          dsMeta,
+          pop,
+          anMeta,
+          anTasks,
+          studyProf,
+        ] = await Promise.all([
+          getProjectDetail(subiToken, projectId),
+          listDocuments(subiToken, { project_id: projectId }).catch(() => []),
+          getProjectMembers(subiToken, projectId).catch(() => []),
+          listProjectVisitNodes(subiToken, projectId).catch(() => []),
+          listProjectTestStaff(subiToken, projectId).catch(() => []),
+          listProjectTestStages(subiToken, projectId).catch(() => []),
+          listCalendarEvents(subiToken, { project_id: projectId }).catch(() => []),
+          listProjectDatasets(subiToken, projectId).catch(() => []),
+          getDatasetsMeta(subiToken, projectId).catch(() => null),
+          getAnalysisPopulation(subiToken, projectId).catch(() => null),
+          getAnalysisMeta(subiToken, projectId).catch(() => null),
+          listAnalysisTasks(subiToken, projectId).catch(() => []),
+          getProjectStudyProfile(subiToken, projectId).catch(() => null),
+        ]);
+        setDetail(proj);
+        setProjectDocs(docs);
+        setProjectMembers(members);
+        setVisitNodes(nodes);
+        setTestStaff(staff);
+        setTestStages(stages);
+        setProjectCalendarEvents(events);
+        setProjectDatasets(dsList);
+        setDatasetMeta(dsMeta);
+        setAnalysisPopulation(pop);
+        setAnalysisMeta(anMeta);
+        setAnalysisTasks(anTasks);
+        setStudyProfileData(studyProf);
+      } catch (err) {
+        message.error(err instanceof Error ? err.message : '加载项目详情失败');
+      } finally {
+        setDetailLoading(false);
+        setWorkflowLoading(false);
+      }
+    },
+    [subiToken]
+  );
+
+  // 切换选中项目时加载详情与排期/测试环节/数据集/分析
   useEffect(() => {
     if (!subiToken || !selectedProjectId) {
       setDetail(null);
       setProjectDocs([]);
       setProjectMembers([]);
+      setVisitNodes([]);
+      setTestStaff([]);
+      setTestStages([]);
+      setProjectCalendarEvents([]);
+      setProjectDatasets([]);
+      setDatasetMeta(null);
+      setAnalysisPopulation(null);
+      setAnalysisMeta(null);
+      setAnalysisTasks([]);
+      setStudyProfileData(null);
+      setActiveTab('overview');
       return;
     }
-    let cancelled = false;
-    setDetailLoading(true);
-    void Promise.all([
-      getProjectDetail(subiToken, selectedProjectId),
-      listDocuments(subiToken, { project_id: selectedProjectId }).catch(() => []),
-      getProjectMembers(subiToken, selectedProjectId).catch(() => []),
-    ])
-      .then(([proj, docs, members]) => {
-        if (cancelled) return;
-        setDetail(proj);
-        setProjectDocs(docs);
-        setProjectMembers(members);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          message.error(err instanceof Error ? err.message : '加载项目详情失败');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setDetailLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [subiToken, selectedProjectId]);
+    setActiveTab('overview');
+    void loadProjectDetailBundle(selectedProjectId);
+  }, [subiToken, selectedProjectId, loadProjectDetailBundle]);
+
+  const handleRefreshDetailAndList = useCallback(async () => {
+    if (!selectedProjectId) return;
+    await Promise.all([
+      loadProjectDetailBundle(selectedProjectId, { silent: true }),
+      onRefreshProjects(),
+    ]);
+  }, [selectedProjectId, loadProjectDetailBundle, onRefreshProjects]);
+
+  const openMemberDrawer = async () => {
+    if (!subiToken || !detail) return;
+    setMemberDrawerOpen(true);
+    setLoadingMemberCandidates(true);
+    setSelectedMemberIds(projectMembers.map((m) => m.employee_id));
+    try {
+      const candidates = await getProjectMemberCandidates(subiToken, detail.id);
+      const filtered = candidates.filter(
+        (u) => u.employee_id && u.employee_id !== detail.owner_employee_id
+      );
+      setMemberCandidates(filtered);
+      const validSet = new Set(filtered.map((u) => u.employee_id));
+      setSelectedMemberIds(
+        projectMembers
+          .map((m) => m.employee_id)
+          .filter((id) => validSet.has(id))
+      );
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '加载可选成员列表失败');
+      setMemberCandidates([]);
+    } finally {
+      setLoadingMemberCandidates(false);
+    }
+  };
+
+  const handleSaveMembers = async () => {
+    if (!subiToken || !detail) return;
+    setSavingMembers(true);
+    try {
+      await updateProjectMembers(subiToken, detail.id, selectedMemberIds);
+      message.success('项目成员已更新');
+      setMemberDrawerOpen(false);
+      await handleRefreshDetailAndList();
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '保存项目成员失败');
+    } finally {
+      setSavingMembers(false);
+    }
+  };
 
   const filteredProjects = useMemo(() => {
     const kw = searchText.trim().toLowerCase();
@@ -196,10 +365,17 @@ export function ProjectsPage({
       if (statusFilter !== '全部' && (p.status || '') !== statusFilter) {
         return false;
       }
+      if (
+        categoryFilter !== '全部' &&
+        (p.project_category || 'efficacy') !== categoryFilter
+      ) {
+        return false;
+      }
       if (!kw) return true;
       const haystack = [
         p.name,
         p.project_code,
+        p.project_category_label,
         p.sponsor,
         p.claim_type,
         p.tags,
@@ -210,11 +386,12 @@ export function ProjectsPage({
         .toLowerCase();
       return haystack.includes(kw);
     });
-  }, [projects, statusFilter, searchText]);
+  }, [projects, statusFilter, categoryFilter, searchText]);
 
   const openCreateDrawer = () => {
     form.resetFields();
     form.setFieldsValue({
+      project_category: 'efficacy',
       status: meta?.statuses[0] || '筹备中',
       report_progress: meta?.report_progress_options[0] || '未启动',
       owner_employee_id: subiUser?.employee_id || '',
@@ -256,11 +433,12 @@ export function ProjectsPage({
         await onRefreshProjects();
         onSelectProject(created.id);
       } else if (drawerMode === 'edit' && detail) {
+        delete payload.project_category;
         const updated = await updateProject(subiToken, detail.id, payload);
         setDetail(updated);
         message.success('项目信息已更新');
         setDrawerMode(null);
-        await onRefreshProjects();
+        await handleRefreshDetailAndList();
       }
     } catch (err) {
       message.error(err instanceof Error ? err.message : '保存失败');
@@ -286,6 +464,17 @@ export function ProjectsPage({
       ellipsis: true,
       render: (val: string) => (
         <span style={{ fontWeight: 650, color: '#0F172A' }}>{val}</span>
+      ),
+    },
+    {
+      title: '研究分类',
+      dataIndex: 'project_category_label',
+      width: 126,
+      render: (val: string, row) => (
+        <StatusPill
+          label={val || '功效性'}
+          tone={categoryBadgeTone(row.project_category)}
+        />
       ),
     },
     {
@@ -364,7 +553,7 @@ export function ProjectsPage({
               icon={<ExportOutlined />}
               onClick={() => window.open(getLegacySubiUrl(), '_blank', 'noopener')}
             >
-              在旧版打开分析 / 报告 (:8510)
+              在旧版打开报告工作台 (:8510)
             </Button>
           </Space>
         </div>
@@ -381,6 +570,10 @@ export function ProjectsPage({
                   <StatusPill label={detail.project_code} tone="blue" />
                 )}
                 <StatusPill
+                  label={detail.project_category_label || '功效性'}
+                  tone={categoryBadgeTone(detail.project_category)}
+                />
+                <StatusPill
                   label={detail.status || '未设置'}
                   tone={projectStatusTone(detail.status)}
                   dot
@@ -389,6 +582,11 @@ export function ProjectsPage({
                   label={`报告：${detail.report_progress || '未启动'}`}
                   tone={reportProgressTone(detail.report_progress)}
                 />
+                {(detail.enabled_modules || []).map((modKey) => (
+                  <Tag key={modKey} color="cyan" style={{ marginInlineEnd: 0 }}>
+                    {MODULE_SHORT_LABELS[modKey] || modKey}
+                  </Tag>
+                ))}
               </Space>
               <h1 className="page-title" style={{ marginBottom: 10 }}>
                 {detail.name}
@@ -434,7 +632,8 @@ export function ProjectsPage({
 
             <div className="cr-card">
               <Tabs
-                defaultActiveKey="overview"
+                activeKey={activeTab}
+                onChange={setActiveTab}
                 items={[
                   {
                     key: 'overview',
@@ -487,6 +686,126 @@ export function ProjectsPage({
                         </Descriptions.Item>
                       </Descriptions>
                     ),
+                  },
+                  {
+                    key: 'studyProfile',
+                    label: (
+                      <span>
+                        <AppstoreAddOutlined /> 研究配置与模块（
+                        {(studyProfileData?.profile.enabled_modules || detail.enabled_modules || []).length}
+                        ）
+                      </span>
+                    ),
+                    children: subiToken ? (
+                      <ProjectStudyProfileTab
+                        token={subiToken}
+                        project={detail}
+                        catalog={studyCatalog}
+                        profileData={studyProfileData}
+                        onDataChanged={handleRefreshDetailAndList}
+                      />
+                    ) : null,
+                  },
+                  {
+                    key: 'schedule',
+                    label: (
+                      <span>
+                        <CalendarOutlined /> 排期与访视节点（{visitNodes.length}）
+                      </span>
+                    ),
+                    children: subiToken ? (
+                      <ProjectVisitScheduleTab
+                        token={subiToken}
+                        project={detail}
+                        visitNodes={visitNodes}
+                        templates={visitTemplates}
+                        testStages={testStages}
+                        calendarEvents={projectCalendarEvents}
+                        loading={workflowLoading}
+                        canEdit={Boolean(detail.can_edit)}
+                        onDataChanged={handleRefreshDetailAndList}
+                        onJumpToTestStages={() => setActiveTab('testStages')}
+                      />
+                    ) : null,
+                  },
+                  {
+                    key: 'testStages',
+                    label: (
+                      <span>
+                        <ExperimentOutlined /> 测试环节（{testStages.length}）
+                      </span>
+                    ),
+                    children: subiToken ? (
+                      <ProjectTestStagesTab
+                        token={subiToken}
+                        project={detail}
+                        visitNodes={visitNodes}
+                        testStaff={testStaff}
+                        stages={testStages}
+                        loading={workflowLoading}
+                        canEdit={Boolean(detail.can_edit)}
+                        onDataChanged={handleRefreshDetailAndList}
+                        onJumpToSchedule={() => setActiveTab('schedule')}
+                        onJumpToMembers={() => setActiveTab('members')}
+                      />
+                    ) : null,
+                  },
+                  {
+                    key: 'collection',
+                    label: (
+                      <span>
+                        <TableOutlined /> 数据采集表
+                      </span>
+                    ),
+                    children: subiToken ? (
+                      <ProjectCollectionTab
+                        token={subiToken}
+                        project={detail}
+                        onDataChanged={handleRefreshDetailAndList}
+                        onJumpToDatasets={() => setActiveTab('datasets')}
+                      />
+                    ) : null,
+                  },
+                  {
+                    key: 'datasets',
+                    label: (
+                      <span>
+                        <DatabaseOutlined /> 数据集（{projectDatasets.length}）
+                      </span>
+                    ),
+                    children: subiToken ? (
+                      <ProjectDatasetsTab
+                        token={subiToken}
+                        project={detail}
+                        datasets={projectDatasets}
+                        datasetMeta={datasetMeta}
+                        population={analysisPopulation}
+                        loading={workflowLoading}
+                        canEdit={Boolean(detail.can_edit)}
+                        onDataChanged={handleRefreshDetailAndList}
+                        onJumpToAnalysis={() => setActiveTab('analysis')}
+                      />
+                    ) : null,
+                  },
+                  {
+                    key: 'analysis',
+                    label: (
+                      <span>
+                        <BarChartOutlined /> 统计分析（{analysisTasks.length}）
+                      </span>
+                    ),
+                    children: subiToken ? (
+                      <ProjectAnalysisTab
+                        token={subiToken}
+                        project={detail}
+                        analysisMeta={analysisMeta}
+                        tasks={analysisTasks}
+                        loading={workflowLoading}
+                        canEdit={Boolean(detail.can_edit)}
+                        onDataChanged={handleRefreshDetailAndList}
+                        onJumpToDatasets={() => setActiveTab('datasets')}
+                      />
+                    ) : null,
                   },
                   {
                     key: 'docs',
@@ -577,48 +896,78 @@ export function ProjectsPage({
                         <TeamOutlined /> 项目成员（{projectMembers.length}）
                       </span>
                     ),
-                    children:
-                      projectMembers.length === 0 ? (
-                        <Empty description="暂无额外项目成员（负责人默认拥有管理权限）" />
-                      ) : (
+                    children: (
+                      <div>
                         <div
                           style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
-                            gap: 12,
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: 10,
+                            marginBottom: 14,
                           }}
                         >
-                          {projectMembers.map((m) => (
-                            <div
-                              key={m.id}
-                              style={{
-                                border: '1px solid #E2E8F0',
-                                borderRadius: 12,
-                                padding: '12px 14px',
-                                background: '#F8FAFC',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 10,
-                              }}
+                          <div style={{ fontSize: 13, color: '#64748B' }}>
+                            项目负责人（工号{' '}
+                            <strong className="tabular-nums" style={{ color: '#0F172A' }}>
+                              {detail.owner_employee_id || '未指定'}
+                            </strong>
+                            ）默认拥有管理权限；成员可查看该项目，并可在「测试环节」中被指定为负责工作人员。
+                          </div>
+                          {(detail.can_edit || permissions?.can_manage_users) && (
+                            <Button
+                              type="primary"
+                              icon={<TeamOutlined />}
+                              onClick={() => void openMemberDrawer()}
                             >
-                              <div className="portal-user-avatar">
-                                {(m.full_name || m.employee_id).slice(-2)}
-                              </div>
-                              <div>
-                                <div style={{ fontWeight: 650, color: '#0F172A' }}>
-                                  {m.full_name || '未命名用户'}
-                                </div>
-                                <div
-                                  className="tabular-nums"
-                                  style={{ fontSize: 12, color: '#64748B' }}
-                                >
-                                  工号 {m.employee_id} · 只读成员
-                                </div>
-                              </div>
-                            </div>
-                          ))}
+                              管理项目成员
+                            </Button>
+                          )}
                         </div>
-                      ),
+                        {projectMembers.length === 0 ? (
+                          <Empty description="暂无额外项目成员（负责人默认拥有管理权限）" />
+                        ) : (
+                          <div
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+                              gap: 12,
+                            }}
+                          >
+                            {projectMembers.map((m) => (
+                              <div
+                                key={m.id}
+                                style={{
+                                  border: '1px solid #E2E8F0',
+                                  borderRadius: 12,
+                                  padding: '12px 14px',
+                                  background: '#F8FAFC',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 10,
+                                }}
+                              >
+                                <div className="portal-user-avatar">
+                                  {(m.full_name || m.employee_id).slice(-2)}
+                                </div>
+                                <div>
+                                  <div style={{ fontWeight: 650, color: '#0F172A' }}>
+                                    {m.full_name || '未命名用户'}
+                                  </div>
+                                  <div
+                                    className="tabular-nums"
+                                    style={{ fontSize: 12, color: '#64748B' }}
+                                  >
+                                    工号 {m.employee_id} · 项目成员
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ),
                   },
                 ]}
               />
@@ -631,11 +980,58 @@ export function ProjectsPage({
           mode={drawerMode || 'edit'}
           form={form}
           meta={meta}
+          studyCatalog={studyCatalog}
+          currentCategoryLabel={detail?.project_category_label}
           ownerCandidates={ownerCandidates}
           saving={saving}
           onClose={() => setDrawerMode(null)}
           onSubmit={() => void handleSaveProject()}
         />
+
+        <Drawer
+          title="管理项目成员"
+          open={memberDrawerOpen}
+          onClose={() => setMemberDrawerOpen(false)}
+          width={480}
+          extra={
+            <Space>
+              <Button onClick={() => setMemberDrawerOpen(false)}>取消</Button>
+              <Button
+                type="primary"
+                loading={savingMembers}
+                onClick={() => void handleSaveMembers()}
+              >
+                保存成员
+              </Button>
+            </Space>
+          }
+        >
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="成员说明"
+            description="仅显示启用中的系统用户（项目负责人无需重复添加）。加入成员后即可获得该项目只读权限，并可被指派为测试环节负责工作人员。"
+          />
+          <div style={{ fontWeight: 600, marginBottom: 8, color: '#334155' }}>
+            选择项目成员（已选 {selectedMemberIds.length} 人）
+          </div>
+          <Select
+            mode="multiple"
+            showSearch
+            allowClear
+            loading={loadingMemberCandidates}
+            optionFilterProp="label"
+            style={{ width: '100%' }}
+            placeholder="搜索姓名、工号或部门添加项目成员"
+            value={selectedMemberIds}
+            onChange={setSelectedMemberIds}
+            options={memberCandidates.map((u) => ({
+              value: u.employee_id,
+              label: formatStaffLabel(u),
+            }))}
+          />
+        </Drawer>
       </div>
     );
   }
@@ -680,17 +1076,29 @@ export function ProjectsPage({
           gap: 12,
         }}
       >
-        <Segmented
-          value={statusFilter}
-          onChange={(val) => setStatusFilter(String(val))}
-          options={[
-            { label: `全部 (${projects.length})`, value: '全部' },
-            { label: '进行中', value: '进行中' },
-            { label: '筹备中', value: '筹备中' },
-            { label: '已完成', value: '已完成' },
-            { label: '暂停', value: '暂停' },
-          ]}
-        />
+        <Space wrap size={10}>
+          <Segmented
+            value={categoryFilter}
+            onChange={(val) => setCategoryFilter(String(val))}
+            options={[
+              { label: '全部分类', value: '全部' },
+              { label: '安全性', value: 'safety' },
+              { label: '功效性', value: 'efficacy' },
+              { label: '安全+简单功效', value: 'safety_simple_efficacy' },
+            ]}
+          />
+          <Segmented
+            value={statusFilter}
+            onChange={(val) => setStatusFilter(String(val))}
+            options={[
+              { label: `全部 (${projects.length})`, value: '全部' },
+              { label: '进行中', value: '进行中' },
+              { label: '筹备中', value: '筹备中' },
+              { label: '已完成', value: '已完成' },
+              { label: '暂停', value: '暂停' },
+            ]}
+          />
+        </Space>
 
         <Space wrap size={10}>
           <Input
@@ -753,12 +1161,22 @@ export function ProjectsPage({
               <Space size={6} wrap>
                 <StatusPill label={proj.project_code || '未编号'} tone="blue" />
                 <StatusPill
+                  label={proj.project_category_label || '功效性'}
+                  tone={categoryBadgeTone(proj.project_category)}
+                />
+                <StatusPill
                   label={`报告：${proj.report_progress || '未启动'}`}
                   tone={reportProgressTone(proj.report_progress)}
                 />
-                {proj.ethics_type && (
-                  <StatusPill label={proj.ethics_type} tone="purple" />
-                )}
+                {(proj.enabled_modules || [])
+                  .filter((k) =>
+                    ['ocular_tolerance', 'acne_comedone', 'simple_efficacy', 'imaging_visia'].includes(k)
+                  )
+                  .map((k) => (
+                    <Tag key={k} color="cyan" style={{ marginInlineEnd: 0 }}>
+                      {MODULE_SHORT_LABELS[k] || k}
+                    </Tag>
+                  ))}
               </Space>
 
               <div className="project-card-meta tabular-nums">
@@ -802,6 +1220,8 @@ export function ProjectsPage({
         mode={drawerMode || 'create'}
         form={form}
         meta={meta}
+        studyCatalog={studyCatalog}
+        currentCategoryLabel={detail?.project_category_label}
         ownerCandidates={ownerCandidates}
         saving={saving}
         onClose={() => setDrawerMode(null)}
@@ -816,6 +1236,8 @@ function ProjectFormDrawer({
   mode,
   form,
   meta,
+  studyCatalog,
+  currentCategoryLabel,
   ownerCandidates,
   saving,
   onClose,
@@ -825,6 +1247,8 @@ function ProjectFormDrawer({
   mode: 'create' | 'edit';
   form: ReturnType<typeof Form.useForm>[0];
   meta: ProjectMeta | null;
+  studyCatalog: StudyProfileCatalog | null;
+  currentCategoryLabel?: string;
   ownerCandidates: ProjectOwnerCandidate[];
   saving: boolean;
   onClose: () => void;
@@ -853,6 +1277,31 @@ function ProjectFormDrawer({
         >
           <Input placeholder="请输入临床研究项目全称" />
         </Form.Item>
+        {mode === 'create' ? (
+          <Form.Item
+            name="project_category"
+            label="项目主分类"
+            rules={[{ required: true, message: '请选择项目主分类' }]}
+            extra="新建时可选择分类；创建后不可自行修改，仅部门主任或科室主任可调整。具体功能模块（如眼科、致粉刺、简单功效）可在创建后自由添加。"
+          >
+            <Select
+              options={(
+                studyCatalog?.categories || [
+                  { key: 'safety', label: '安全性' },
+                  { key: 'efficacy', label: '功效性' },
+                  { key: 'safety_simple_efficacy', label: '安全性+简单功效' },
+                ]
+              ).map((c) => ({ value: c.key, label: c.label }))}
+            />
+          </Form.Item>
+        ) : (
+          <Form.Item
+            label="项目主分类（只读）"
+            extra="如需变更项目主分类，请由部门主任或科室主任在「研究配置与模块」Tab 中调整。"
+          >
+            <Input disabled value={currentCategoryLabel || '功效性'} />
+          </Form.Item>
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <Form.Item name="project_code" label="项目编号">
             <Input placeholder="如 CS-2026-001" />
