@@ -169,6 +169,8 @@ mkdir "%SUBI_UPLOADS%" 2>nul
 set "RESTORED=0"
 
 if exist "%SRC%\instrument_training.db" (
+    if exist "%TRAIN_DB%-wal" del /F /Q "%TRAIN_DB%-wal" >nul 2>&1
+    if exist "%TRAIN_DB%-shm" del /F /Q "%TRAIN_DB%-shm" >nul 2>&1
     copy /Y "%SRC%\instrument_training.db" "%TRAIN_DB%" >nul
     if !errorlevel!==0 (
         echo [OK] instrument_training.db restored
@@ -181,6 +183,8 @@ if exist "%SRC%\instrument_training.db" (
 )
 
 if exist "%SRC%\subi_knowledge.db" (
+    if exist "%SUBI_DB%-wal" del /F /Q "%SUBI_DB%-wal" >nul 2>&1
+    if exist "%SUBI_DB%-shm" del /F /Q "%SUBI_DB%-shm" >nul 2>&1
     copy /Y "%SRC%\subi_knowledge.db" "%SUBI_DB%" >nul
     if !errorlevel!==0 (
         echo [OK] subi_knowledge.db restored
