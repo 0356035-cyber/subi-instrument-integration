@@ -61,6 +61,7 @@ import {
   type AutoQuestionnaireSummaryRow,
 } from '../utils/projectAnalysisHelpers';
 import { AnalysisResultCharts } from './AnalysisResultCharts';
+import { ProjectSafetyAnalysisPanel } from './ProjectSafetyAnalysisPanel';
 import { StatusPill } from './StatusPill';
 
 function ResultDataTable({ result }: { result: Record<string, unknown> }) {
@@ -125,6 +126,7 @@ export function ProjectAnalysisTab({
   canEdit,
   onDataChanged,
   onJumpToDatasets,
+  onJumpToCollection,
 }: {
   token: string;
   project: ProjectItem;
@@ -134,7 +136,23 @@ export function ProjectAnalysisTab({
   canEdit: boolean;
   onDataChanged: () => Promise<void>;
   onJumpToDatasets?: () => void;
+  onJumpToCollection?: () => void;
 }) {
+  const defaultIsSafety =
+    project.project_category === 'safety' ||
+    project.project_category === 'safety_simple_efficacy';
+  const [analysisMode, setAnalysisMode] = useState<'safety' | 'dataset'>(
+    defaultIsSafety ? 'safety' : 'dataset'
+  );
+
+  useEffect(() => {
+    setAnalysisMode(
+      project.project_category === 'safety' ||
+        project.project_category === 'safety_simple_efficacy'
+        ? 'safety'
+        : 'dataset'
+    );
+  }, [project.id, project.project_category]);
   const confirmedDatasets = analysisMeta?.confirmed_datasets || [];
   const datasetNameMap = useMemo(
     () => new Map(confirmedDatasets.map((d) => [d.id, d.name])),
@@ -549,13 +567,52 @@ export function ProjectAnalysisTab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* 合规边界提示 */}
-      <Alert
-        type="info"
-        showIcon
-        icon={<SafetyCertificateOutlined />}
-        message="统计分析严格遵循「规则引擎计算 + 人工审核定稿」原则（固定 α=0.05、双尾检验、完整版本留痕）"
-      />
+      {/* M3 安全性规则统计 vs 仪器/问卷数据集配对分析切换 */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 10,
+        }}
+      >
+        <Segmented
+          value={analysisMode}
+          onChange={(v) => setAnalysisMode(v as 'safety' | 'dataset')}
+          options={[
+            {
+              label: '安全性与联合规则统计（Analysis.xlsx）',
+              value: 'safety',
+            },
+            {
+              label: `仪器 / 问卷数据集分析（${tasks.length}）`,
+              value: 'dataset',
+            },
+          ]}
+        />
+        <span style={{ fontSize: 12, color: '#64748B' }}>
+          {analysisMode === 'safety'
+            ? '直接读取「数据采集表」执行 0～4 级频数、All zero、双尾 Wilcoxon 与简单功效改变率统计'
+            : '针对已上传并确认映射的仪器/问卷独立数据集执行配对与二项检验'}
+        </span>
+      </div>
+
+      {analysisMode === 'safety' ? (
+        <ProjectSafetyAnalysisPanel
+          token={token}
+          project={project}
+          onJumpToCollection={onJumpToCollection}
+        />
+      ) : (
+        <>
+          {/* 合规边界提示 */}
+          <Alert
+            type="info"
+            showIcon
+            icon={<SafetyCertificateOutlined />}
+            message="统计分析严格遵循「规则引擎计算 + 人工审核定稿」原则（固定 α=0.05、双尾检验、完整版本留痕）"
+          />
 
       {/* 无已确认数据集引导 */}
       {confirmedDatasets.length === 0 && (
@@ -1178,6 +1235,8 @@ export function ProjectAnalysisTab({
           </div>
         </Form>
       </Drawer>
+        </>
+      )}
     </div>
   );
 }

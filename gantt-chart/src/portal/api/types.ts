@@ -732,3 +732,306 @@ export interface CollectionSyncDatasetResponse {
   columns: string[];
   status: string;
 }
+
+/* ── M3: Deterministic Safety & Combined Simple-Efficacy Analysis ── */
+export interface SafetyNumericDesc {
+  n: number;
+  mean: number | null;
+  sd: number | null;
+  median: number | null;
+  min: number | null;
+  max: number | null;
+  mean_sd_text: string;
+  median_range_text: string;
+}
+
+export interface SafetyCategoryItem {
+  category: string;
+  count: number;
+  pct: number;
+  text: string;
+}
+
+export interface SafetyGradeBucket {
+  count: number;
+  pct: number;
+  text: string;
+}
+
+export interface SafetyToleranceRow {
+  metric_key: string;
+  label: string;
+  en_label: string;
+  visit: string;
+  is_baseline: boolean;
+  n: number;
+  mean: number | null;
+  sd: number | null;
+  mean_sd_text: string;
+  median: number | null;
+  min: number | null;
+  max: number | null;
+  median_range_text: string;
+  grades: Record<string, SafetyGradeBucket>;
+  positive_count: number;
+  positive_pct: number;
+  paired_n: number;
+  mean_change: number | null;
+  sd_change: number | null;
+  mean_change_sd_text: string;
+  median_change_text: string;
+  improved_count: number;
+  unchanged_count: number;
+  worsened_count: number;
+  method: string;
+  p_value: number | null;
+  p_text: string;
+  significant: boolean;
+  significance_label: string;
+  all_zero: boolean;
+}
+
+export interface SafetyContinuousRow {
+  metric_key: string;
+  label: string;
+  en_label: string;
+  baseline_visit: string;
+  visit: string;
+  n: number;
+  baseline_mean: number | null;
+  baseline_sd: number | null;
+  baseline_mean_sd: string;
+  baseline_median_range: string;
+  post_mean: number | null;
+  post_sd: number | null;
+  post_mean_sd: string;
+  post_median_range: string;
+  mean_change: number | null;
+  sd_change: number | null;
+  mean_change_sd: string;
+  percent_mean_change: number | null;
+  percent_mean_change_text: string;
+  improved_count: number;
+  improved_pct: number;
+  improved_text: string;
+  method: string;
+  p_value: number | null;
+  p_text: string;
+  paired_t_p: number | null;
+  paired_t_p_text: string;
+  shapiro_p: number | null;
+  significant: boolean;
+  significance_label: string;
+  all_zero: boolean;
+}
+
+export interface SafetyPositiveListing {
+  subject_no: string;
+  visit: string;
+  metric_key: string;
+  label: string;
+  en_label: string;
+  score: number;
+}
+
+export interface SafetyAnalysisResult {
+  meta: {
+    project_code: string;
+    project_name: string;
+    project_category: string;
+    sponsor_study_no: string;
+    rds_test_no: string;
+    duration_label: string;
+    baseline_visit: string;
+    alpha: number;
+  };
+  disposition: {
+    enrolled_count: number;
+    screening_failure_count: number;
+    screening_failure_ids: string[];
+    dropout_count: number;
+    dropout_ids: string[];
+    manual_excluded_count: number;
+    manual_excluded_ids: string[];
+    safety_population_count: number;
+    baseline_visit: string;
+    alpha: number;
+    exclude_screening_failures: boolean;
+    exclude_dropouts: boolean;
+  };
+  demographics: {
+    n: number;
+    age: SafetyNumericDesc;
+    gender: SafetyCategoryItem[];
+    skin_type: SafetyCategoryItem[];
+    fitzpatrick: SafetyCategoryItem[];
+    sensitive_skin: SafetyCategoryItem[];
+    has_contact_lens: boolean;
+    contact_lens: SafetyCategoryItem[];
+  };
+  dermal_tolerance: {
+    enabled: boolean;
+    n_subjects?: number;
+    visits: string[];
+    rows: SafetyToleranceRow[];
+    positive_listings: SafetyPositiveListing[];
+    significant_worsening_count?: number;
+  };
+  acne_comedone: {
+    enabled: boolean;
+    n_subjects?: number;
+    visits: string[];
+    rows: SafetyContinuousRow[];
+  };
+  ocular_tolerance: {
+    enabled: boolean;
+    n_subjects?: number;
+    visits?: string[];
+    irritation_rows: SafetyToleranceRow[];
+    visual_acuity_rows: SafetyContinuousRow[];
+    positive_listings: SafetyPositiveListing[];
+    slit_lamp_summary: Array<{
+      visit: string;
+      n: number;
+      abnormal_count: number;
+      abnormal_pct: number;
+    }>;
+  };
+  subjective_tolerance: {
+    enabled: boolean;
+    n_subjects?: number;
+    rows: SafetyToleranceRow[];
+    positive_listings: SafetyPositiveListing[];
+    relatedness: SafetyCategoryItem[];
+    remote_summary: Array<{
+      timepoint: string;
+      n: number;
+      compliant_count: number;
+      compliant_pct: number;
+      discomfort_count: number;
+    }>;
+  };
+  product_weighing: {
+    enabled: boolean;
+    n_subjects?: number;
+    overall: {
+      initial: SafetyNumericDesc;
+      final: SafetyNumericDesc;
+      used: SafetyNumericDesc;
+    } | null;
+    by_shade: Array<SafetyNumericDesc & { shade: string }>;
+  };
+  simple_efficacy: {
+    enabled: boolean;
+    n_subjects?: number;
+    visits: string[];
+    rows: SafetyContinuousRow[];
+  };
+  rule_summary: string[];
+}
+
+export interface SafetyAnalysisHistoryItem {
+  version: number;
+  executed_by: string;
+  executed_at: string;
+  baseline_visit: string;
+  alpha: number;
+  safety_population_count: number;
+  dermal_positive_count: number;
+  ocular_positive_count: number;
+  review_status: string;
+  reviewed_by?: string;
+  review_comment?: string;
+}
+
+export interface ProjectSafetyAnalysisWorkspace {
+  project_id: number;
+  initialized: boolean;
+  baseline_visit: string;
+  alpha: number;
+  exclude_screening_failures: boolean;
+  exclude_dropouts: boolean;
+  status: string;
+  review_status: string;
+  analysis_version: number;
+  executed_by: string;
+  executed_at?: string | null;
+  reviewed_by: string;
+  reviewed_at?: string | null;
+  review_comment: string;
+  available_visits: string[];
+  can_execute: boolean;
+  can_review: boolean;
+  result: SafetyAnalysisResult | null;
+  history: SafetyAnalysisHistoryItem[];
+}
+
+/* ── M4: Word-Like Modular Report Workbench, Letters & Topline ── */
+export type ReportDeliverableKey =
+  | 'main_report'
+  | 'derm_letter'
+  | 'ocular_letter'
+  | 'topline';
+
+export interface SafetyReportSection {
+  key: string;
+  title: string;
+  en_title: string;
+  module_key: string;
+  enabled: boolean;
+  content: string;
+  table_key: string;
+  secondary_table_key?: string;
+  requires_human_review: boolean;
+}
+
+export interface SafetyReportLetterDraft {
+  enabled: boolean;
+  title: string;
+  date: string;
+  signer_name: string;
+  signer_title: string;
+  body: string;
+}
+
+export interface SafetyReportEmbeddedTable {
+  title: string;
+  zh_title: string;
+  headers: string[];
+  rows: string[][];
+}
+
+export interface ProjectSafetyReportWorkspace {
+  project_id: number;
+  initialized: boolean;
+  title: string;
+  report_number: string;
+  report_language: 'en' | 'zh' | string;
+  version: number;
+  status: string;
+  review_status: string;
+  updated_by: string;
+  updated_at?: string | null;
+  reviewed_by: string;
+  reviewed_at?: string | null;
+  review_comment: string;
+  source_analysis_version: number;
+  source_analysis_review_status: string;
+  can_edit: boolean;
+  can_review: boolean;
+  ocular_enabled: boolean;
+  sections: SafetyReportSection[];
+  letters: {
+    derm_letter: SafetyReportLetterDraft;
+    ocular_letter: SafetyReportLetterDraft;
+    topline: SafetyReportLetterDraft;
+  };
+  embedded_tables: Record<string, SafetyReportEmbeddedTable>;
+  archived_documents: Array<{
+    id: number;
+    title: string;
+    version: string;
+    file_name: string;
+    created_at?: string | null;
+  }>;
+}

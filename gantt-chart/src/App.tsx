@@ -39,6 +39,7 @@ export default function App() {
   const { initializing, subiToken, trainingToken, bootstrap } = useAuthStore();
   const [route, setRoute] = useState<PortalRoute>('dashboard');
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
+  const [docInitialCategory, setDocInitialCategory] = useState<string | undefined>(undefined);
 
   const [loading, setLoading] = useState(false);
   const [projects, setProjects] = useState<ProjectItem[]>([]);
@@ -125,6 +126,8 @@ export default function App() {
       onNavigate={(next) => {
         setRoute(next);
         if (next !== 'projects') setSelectedProjectId(null);
+        if (next !== 'documents') setDocInitialCategory(undefined);
+        else setDocInitialCategory('全部');
       }}
       projectCount={projects.length}
       docCount={generalDocs.length}
@@ -146,6 +149,10 @@ export default function App() {
             setSelectedProjectId(pid);
             setRoute('projects');
           }}
+          onOpenDocuments={(category) => {
+            setDocInitialCategory(category || '全部');
+            setRoute('documents');
+          }}
         />
       )}
 
@@ -163,6 +170,7 @@ export default function App() {
         <DocumentsPage
           generalDocs={generalDocs}
           loading={loading}
+          initialCategory={docInitialCategory}
           onRefresh={refreshAll}
         />
       )}

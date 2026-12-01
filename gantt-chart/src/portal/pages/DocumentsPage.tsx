@@ -17,6 +17,7 @@ import {
   Empty,
   Form,
   Input,
+  Radio,
   Segmented,
   Select,
   Skeleton,
@@ -49,18 +50,28 @@ import { useAuthStore } from '../store/authStore';
 export function DocumentsPage({
   generalDocs,
   loading,
+  initialCategory,
   onRefresh,
 }: {
   generalDocs: DocumentItem[];
   loading: boolean;
+  initialCategory?: string;
   onRefresh: () => Promise<void>;
 }) {
   const { subiToken, permissions } = useAuthStore();
 
   const [catalog, setCatalog] = useState<DocumentCatalog | null>(null);
-  const [categoryFilter, setCategoryFilter] = useState<string>('全部');
+  const [categoryFilter, setCategoryFilter] = useState<string>(
+    initialCategory || '全部'
+  );
   const [statusFilter, setStatusFilter] = useState<'all' | '现行'>('现行');
   const [searchText, setSearchText] = useState('');
+
+  useEffect(() => {
+    if (initialCategory) {
+      setCategoryFilter(initialCategory);
+    }
+  }, [initialCategory]);
 
   const [activeDoc, setActiveDoc] = useState<DocumentItem | null>(null);
   const [drawerLoading, setDrawerLoading] = useState(false);
@@ -172,9 +183,15 @@ export function DocumentsPage({
       'effective_date',
       values.effective_date ? dayjs(values.effective_date).format('YYYY-MM-DD') : ''
     );
+    const tagsValue = Array.isArray(values.tags)
+      ? values.tags.map((t: unknown) => String(t).trim()).filter(Boolean).join(',')
+      : String(values.tags || '').trim();
     fd.append('status', values.status || '现行');
-    fd.append('tags', values.tags?.trim() || '');
+    fd.append('tags', tagsValue);
     fd.append('summary', values.summary?.trim() || '');
+    if (values.category === '部门内部要求') {
+      fd.append('audience_scope', values.audience_scope || 'all_staff');
+    }
     fd.append('file', rawFile);
 
     setUploading(true);
@@ -212,10 +229,15 @@ export function DocumentsPage({
               icon={<CloudUploadOutlined />}
               onClick={() => {
                 uploadForm.setFieldsValue({
-                  category: categories[1] || '法规与指南',
+                  category:
+                    categoryFilter !== '全部'
+                      ? categoryFilter
+                      : categories[1] || '法规与指南',
                   document_type: 'Other',
                   version: 'V1.0',
                   status: '现行',
+                  audience_scope: 'all_staff',
+                  tags: [],
                   effective_date: dayjs(),
                 });
                 setUploadOpen(true);
@@ -683,8 +705,45 @@ export function DocumentsPage({
               <DatePicker style={{ width: '100%' }} />
             </Form.Item>
           </div>
-          <Form.Item name="tags" label="标签（逗号分隔）">
-            <Input placeholder="如：SOP,保湿,伦理" />
+          <Form.Item
+            noStyle
+            shouldUpdate={(prev, cur) => prev.category !== cur.category}
+          >
+            {({ getFieldValue }) =>
+              getFieldValue('category') === '部门内部要求' ? (
+                <>
+                  <Alert
+                    type="info"
+                    showIcon
+                    style={{ marginBottom: 14 }}
+                    message="归类为「部门内部要求」且状态为现行时，将自动同步置顶至首页「部门最新通告」对应主题。"
+                  />
+                  <Form.Item name="audience_scope" label="可见范围">
+                    <Radio.Group>
+                      <Radio value="all_staff">部门全员可见</Radio>
+                      <Radio value="project_leads_only">仅项目负责人及主任可见</Radio>
+                    </Radio.Group>
+                  </Form.Item>
+                </>
+              ) : null
+            }
+          </Form.Item>
+          <Form.Item
+            name="tags"
+            label="标签（可选快捷主题标签，或自由输入）"
+          >
+            <Select
+              mode="tags"
+              tokenSeparators={[',', '，']}
+              placeholder="如：项目要求、检测要求、申办方要求、SOP"
+              options={[
+                { label: '项目要求', value: '项目要求' },
+                { label: '检测要求', value: '检测要求' },
+                { label: '申办方要求', value: '申办方要求' },
+                { label: '质控规范', value: '质控规范' },
+                { label: '报告要求', value: '报告要求' },
+              ]}
+            />
           </Form.Item>
           <Form.Item name="summary" label="摘要说明">
             <Input.TextArea rows={3} placeholder="简要说明文档适用范围或修订要点" />

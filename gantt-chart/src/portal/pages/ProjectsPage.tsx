@@ -10,6 +10,7 @@ import {
   ExperimentOutlined,
   ExportOutlined,
   FileTextOutlined,
+  FileWordOutlined,
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
@@ -81,6 +82,7 @@ import type {
 import { ProjectAnalysisTab } from '../components/ProjectAnalysisTab';
 import { ProjectCollectionTab } from '../components/ProjectCollectionTab';
 import { ProjectDatasetsTab } from '../components/ProjectDatasetsTab';
+import { ProjectReportTab } from '../components/ProjectReportTab';
 import {
   MODULE_SHORT_LABELS,
   ProjectStudyProfileTab,
@@ -804,6 +806,24 @@ export function ProjectsPage({
                         canEdit={Boolean(detail.can_edit)}
                         onDataChanged={handleRefreshDetailAndList}
                         onJumpToDatasets={() => setActiveTab('datasets')}
+                        onJumpToCollection={() => setActiveTab('collection')}
+                      />
+                    ) : null,
+                  },
+                  {
+                    key: 'report',
+                    label: (
+                      <span>
+                        <FileWordOutlined /> 报告工作台
+                      </span>
+                    ),
+                    children: subiToken ? (
+                      <ProjectReportTab
+                        token={subiToken}
+                        project={detail}
+                        onDataChanged={handleRefreshDetailAndList}
+                        onJumpToAnalysis={() => setActiveTab('analysis')}
+                        onJumpToDocs={() => setActiveTab('docs')}
                       />
                     ) : null,
                   },

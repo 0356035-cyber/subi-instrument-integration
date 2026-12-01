@@ -7,6 +7,7 @@ const { Title, Text } = Typography;
 
 export function LoginView() {
   const loginBoth = useAuthStore((s) => s.loginBoth);
+  const sessionNotice = useAuthStore((s) => s.sessionNotice);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -96,6 +97,15 @@ export function LoginView() {
               </div>
             </div>
           </div>
+
+          {sessionNotice && !error && (
+            <Alert
+              type="warning"
+              showIcon
+              message={sessionNotice}
+              style={{ marginBottom: 18, borderRadius: 10 }}
+            />
+          )}
 
           {error && (
             <Alert

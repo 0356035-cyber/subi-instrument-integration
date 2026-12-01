@@ -3,7 +3,6 @@ import {
   ArrowRightOutlined,
   CalendarOutlined,
   CheckCircleOutlined,
-  FileTextOutlined,
   FolderOpenOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
@@ -20,6 +19,7 @@ import type {
   TrainingInstrument,
 } from '../api/types';
 import { DonutChart, HorizontalBarChart } from '../components/Charts';
+import { DepartmentNoticesBanner } from '../components/DepartmentNoticesBanner';
 import {
   StatusPill,
   projectStatusTone,
@@ -37,6 +37,7 @@ export interface DashboardData {
   onRefresh: () => void;
   onNavigate: (route: PortalRoute) => void;
   onOpenProject: (projectId: number) => void;
+  onOpenDocuments?: (category?: string) => void;
 }
 
 export function DashboardPage({
@@ -49,6 +50,7 @@ export function DashboardPage({
   onRefresh,
   onNavigate,
   onOpenProject,
+  onOpenDocuments,
 }: DashboardData) {
   const { subiUser, trainingUser } = useAuthStore();
 
@@ -95,13 +97,6 @@ export function DashboardPage({
       urgentExpiring,
     };
   }, [projects, trainingAuthorizations, expiringAuths]);
-
-  const announcements = useMemo(() => {
-    return generalDocs
-      .filter((d) => d.category === '最新通告')
-      .sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
-      .slice(0, 5);
-  }, [generalDocs]);
 
   const recentProjects = useMemo(() => {
     return [...projects]
@@ -163,7 +158,7 @@ export function DashboardPage({
             欢迎回来，{subiUser?.full_name || subiUser?.employee_id}
           </h1>
           <p className="page-subtitle">
-            一屏统筹 Sub-I 临床研究项目进展、资料更新与仪器培训授权预警。
+            一屏统筹部门最新通告、Sub-I 临床研究项目进展与仪器培训授权预警。
           </p>
         </div>
         <Space wrap>
@@ -182,6 +177,16 @@ export function DashboardPage({
           </Button>
         </Space>
       </div>
+
+      {/* 醒目置顶：部门最新通告（项目 / 检测 / 申办方要求） */}
+      <DepartmentNoticesBanner
+        generalDocs={generalDocs}
+        loading={loading}
+        onRefresh={onRefresh}
+        onGoDocuments={() =>
+          onOpenDocuments ? onOpenDocuments('部门内部要求') : onNavigate('documents')
+        }
+      />
 
       {/* KPI 行 */}
       <div className="kpi-grid">
@@ -422,7 +427,7 @@ export function DashboardPage({
               </div>
             ) : (
               <div>
-                {expiringAuths.slice(0, 5).map((item) => {
+                {expiringAuths.slice(0, 6).map((item) => {
                   const days = item.days_until_expiry ?? 0;
                   const tone = days <= 0 ? 'red' : days <= 7 ? 'red' : 'amber';
                   const badgeText =
@@ -441,47 +446,6 @@ export function DashboardPage({
                     </div>
                   );
                 })}
-              </div>
-            )}
-          </div>
-
-          {/* 科室最新通告 */}
-          <div className="cr-card">
-            <div className="cr-card-header">
-              <div>
-                <h3 className="cr-card-title">科室最新通告</h3>
-                <div className="cr-card-subtitle">Sub-I 通用资料库置顶通知</div>
-              </div>
-              <FileTextOutlined style={{ color: '#94A3B8' }} />
-            </div>
-            {announcements.length === 0 ? (
-              <div style={{ fontSize: 13, color: '#94A3B8', padding: '8px 0' }}>
-                暂无最新通告。
-              </div>
-            ) : (
-              <div>
-                {announcements.map((doc) => (
-                  <div key={doc.id} className="clean-list-row">
-                    <span
-                      style={{
-                        fontSize: 13.5,
-                        fontWeight: 550,
-                        color: '#0F172A',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {doc.title}
-                    </span>
-                    <span
-                      className="tabular-nums"
-                      style={{ fontSize: 12, color: '#94A3B8', flexShrink: 0 }}
-                    >
-                      {(doc.updated_at || doc.created_at || '').slice(0, 10)}
-                    </span>
-                  </div>
-                ))}
               </div>
             )}
           </div>

@@ -29,11 +29,15 @@ import type {
   ProjectMember,
   ProjectMeta,
   ProjectOwnerCandidate,
+  ProjectSafetyAnalysisWorkspace,
+  ProjectSafetyReportWorkspace,
   ProjectStudyProfileResponse,
   ProjectTestStage,
   ProjectTestStagePayload,
   ProjectVisitNode,
   ProjectVisitNodeInput,
+  ReportDeliverableKey,
+  SafetyReportSection,
   ScheduleMeta,
   StudyProfileCatalog,
   StudyProfileConfig,
@@ -45,15 +49,32 @@ import type {
 
 const SUBI_API = '/api';
 
-async function parseError(res: Response): Promise<string> {
+let subiUnauthorizedHandler: (() => void) | null = null;
+
+export function registerSubiUnauthorizedHandler(
+  handler: (() => void) | null
+): void {
+  subiUnauthorizedHandler = handler;
+}
+
+async function parseError(
+  res: Response,
+  options: { notifyUnauthorized?: boolean } = {}
+): Promise<string> {
+  const shouldNotify = options.notifyUnauthorized !== false;
+  let parsedDetail = '';
   try {
     const data = (await res.json()) as { detail?: unknown };
-    if (typeof data.detail === 'string') return data.detail;
-    if (data.detail && typeof data.detail === 'object' && 'message' in data.detail) {
-      return String((data.detail as { message: unknown }).message);
-    }
-    if (Array.isArray(data.detail)) {
-      return data.detail
+    if (typeof data.detail === 'string') {
+      parsedDetail = data.detail;
+    } else if (
+      data.detail &&
+      typeof data.detail === 'object' &&
+      'message' in data.detail
+    ) {
+      parsedDetail = String((data.detail as { message: unknown }).message);
+    } else if (Array.isArray(data.detail)) {
+      parsedDetail = data.detail
         .map((item) =>
           typeof item === 'object' && item && 'msg' in item
             ? String((item as { msg: unknown }).msg)
@@ -64,7 +85,20 @@ async function parseError(res: Response): Promise<string> {
   } catch {
     /* ignore */
   }
-  if (res.status === 401) return '登录态已失效，请重新登录';
+  if (res.status === 401) {
+    if (shouldNotify) {
+      subiUnauthorizedHandler?.();
+      if (
+        !parsedDetail ||
+        /could not validate credentials/i.test(parsedDetail) ||
+        /not authenticated/i.test(parsedDetail)
+      ) {
+        return '登录状态已过期，请重新登录';
+      }
+    }
+    return parsedDetail || '登录态已失效，请重新登录';
+  }
+  if (parsedDetail) return parsedDetail;
   if (res.status === 403) return '当前账号无权执行该操作';
   return `请求失败 (${res.status})`;
 }
@@ -99,7 +133,7 @@ export async function loginSubi(
     body,
   });
   if (!res.ok) {
-    throw new Error(await parseError(res));
+    throw new Error(await parseError(res, { notifyUnauthorized: false }));
   }
   const data = (await res.json()) as { access_token?: string };
   if (!data.access_token) {
@@ -1124,4 +1158,189 @@ export function syncCollectionSheetToDataset(
       body: JSON.stringify(payload),
     }
   );
+}
+
+/* ── M3: Safety & Combined Simple-Efficacy Rule Engine Analysis ── */
+export function getProjectSafetyAnalysis(
+  token: string,
+  projectId: number
+): Promise<ProjectSafetyAnalysisWorkspace> {
+  return subiFetch<ProjectSafetyAnalysisWorkspace>(
+    `/projects/${projectId}/safety-analysis`,
+    token
+  );
+}
+
+export function runProjectSafetyAnalysis(
+  token: string,
+  projectId: number,
+  payload: {
+    baseline_visit: string;
+    alpha: number;
+    exclude_screening_failures: boolean;
+    exclude_dropouts: boolean;
+  }
+): Promise<ProjectSafetyAnalysisWorkspace> {
+  return subiFetch<ProjectSafetyAnalysisWorkspace>(
+    `/projects/${projectId}/safety-analysis/run`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function submitSafetyAnalysisReview(
+  token: string,
+  projectId: number,
+  comment = ''
+): Promise<ProjectSafetyAnalysisWorkspace> {
+  return subiFetch<ProjectSafetyAnalysisWorkspace>(
+    `/projects/${projectId}/safety-analysis/submit-review`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ comment }),
+    }
+  );
+}
+
+export function reviewSafetyAnalysis(
+  token: string,
+  projectId: number,
+  payload: { decision: '已通过' | '已驳回'; comment: string }
+): Promise<ProjectSafetyAnalysisWorkspace> {
+  return subiFetch<ProjectSafetyAnalysisWorkspace>(
+    `/projects/${projectId}/safety-analysis/review`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function downloadSafetyAnalysisXlsx(
+  token: string,
+  projectId: number
+): Promise<{ blob: Blob; filename: string; headers: Headers }> {
+  return fetchSubiBlob(`/projects/${projectId}/safety-analysis/export-xlsx`, token);
+}
+
+/* ── M4: Word-Like Modular Report Workbench ── */
+export function getProjectSafetyReport(
+  token: string,
+  projectId: number
+): Promise<ProjectSafetyReportWorkspace> {
+  return subiFetch<ProjectSafetyReportWorkspace>(
+    `/projects/${projectId}/safety-report`,
+    token
+  );
+}
+
+export function saveProjectSafetyReport(
+  token: string,
+  projectId: number,
+  payload: {
+    title?: string;
+    report_number?: string;
+    report_language?: 'en' | 'zh';
+    sections?: SafetyReportSection[];
+    letters?: ProjectSafetyReportWorkspace['letters'];
+  }
+): Promise<ProjectSafetyReportWorkspace> {
+  return subiFetch<ProjectSafetyReportWorkspace>(
+    `/projects/${projectId}/safety-report`,
+    token,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function syncProjectSafetyReport(
+  token: string,
+  projectId: number,
+  payload: { preserve_manual_text?: boolean; report_language?: 'en' | 'zh' }
+): Promise<ProjectSafetyReportWorkspace> {
+  return subiFetch<ProjectSafetyReportWorkspace>(
+    `/projects/${projectId}/safety-report/sync`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function submitSafetyReportReview(
+  token: string,
+  projectId: number,
+  comment = ''
+): Promise<ProjectSafetyReportWorkspace> {
+  return subiFetch<ProjectSafetyReportWorkspace>(
+    `/projects/${projectId}/safety-report/submit-review`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ comment }),
+    }
+  );
+}
+
+export function reviewProjectSafetyReport(
+  token: string,
+  projectId: number,
+  payload: { decision: '已通过' | '已驳回'; comment: string }
+): Promise<ProjectSafetyReportWorkspace> {
+  return subiFetch<ProjectSafetyReportWorkspace>(
+    `/projects/${projectId}/safety-report/review`,
+    token,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export function downloadSafetyReportDocx(
+  token: string,
+  projectId: number,
+  deliverable: ReportDeliverableKey
+): Promise<{ blob: Blob; filename: string; headers: Headers }> {
+  return fetchSubiBlob(
+    `/projects/${projectId}/safety-report/export-docx?deliverable=${deliverable}`,
+    token
+  );
+}
+
+export function archiveSafetyReportToDocuments(
+  token: string,
+  projectId: number,
+  payload: {
+    deliverable: ReportDeliverableKey;
+    version_label?: string;
+    summary?: string;
+  }
+): Promise<{
+  document_id: number;
+  title: string;
+  version: string;
+  file_name: string;
+  deliverable: ReportDeliverableKey;
+}> {
+  return subiFetch(`/projects/${projectId}/safety-report/archive`, token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
 }

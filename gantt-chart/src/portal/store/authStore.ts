@@ -6,8 +6,13 @@ import {
   getSubiPermissions,
   loginSubi,
   markAllNotificationsRead,
+  registerSubiUnauthorizedHandler,
 } from '../api/subiClient';
-import { getTrainingMe, loginTraining } from '../api/trainingClient';
+import {
+  getTrainingMe,
+  loginTraining,
+  registerTrainingUnauthorizedHandler,
+} from '../api/trainingClient';
 import type {
   PendingChange,
   SubiPermissions,
@@ -44,6 +49,7 @@ interface AuthState {
   trainingToken: string | null;
   trainingUser: TrainingUser | null;
   trainingNotice: string | null;
+  sessionNotice: string | null;
 
   bootstrap: () => Promise<void>;
   loginBoth: (employeeId: string, password: string) => Promise<void>;
@@ -62,6 +68,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   trainingToken: null,
   trainingUser: null,
   trainingNotice: null,
+  sessionNotice: null,
 
   bootstrap: async () => {
     const cloud = loadCloudAuth();
@@ -145,6 +152,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       trainingToken,
       trainingUser,
       trainingNotice,
+      sessionNotice: null,
     });
   },
 
@@ -176,6 +184,32 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       trainingToken: null,
       trainingUser: null,
       trainingNotice: null,
+      sessionNotice: null,
     });
   },
 }));
+
+// 全局 401 令牌过期保护：任何接口返回 401 时自动清理失效凭证并提示重新登录
+registerSubiUnauthorizedHandler(() => {
+  const state = useAuthStore.getState();
+  if (!state.subiToken && state.initializing) return;
+  clearCloudAuth();
+  useAuthStore.setState({
+    subiToken: null,
+    subiUser: null,
+    permissions: null,
+    pendingChanges: [],
+    sessionNotice: '当前登录凭证已过期（超过 8 小时），请重新登录工作台。',
+  });
+});
+
+registerTrainingUnauthorizedHandler(() => {
+  const state = useAuthStore.getState();
+  if (!state.trainingToken) return;
+  saveTrainingToken(null);
+  useAuthStore.setState({
+    trainingToken: null,
+    trainingUser: null,
+    trainingNotice: '培训系统登录状态已过期，请重新验证培训账号。',
+  });
+});

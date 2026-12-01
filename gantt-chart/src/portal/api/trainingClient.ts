@@ -8,14 +8,40 @@ import type {
 
 const TRAINING_API = '/training-api';
 
-async function parseError(res: Response): Promise<string> {
+let trainingUnauthorizedHandler: (() => void) | null = null;
+
+export function registerTrainingUnauthorizedHandler(
+  handler: (() => void) | null
+): void {
+  trainingUnauthorizedHandler = handler;
+}
+
+async function parseError(
+  res: Response,
+  options: { notifyUnauthorized?: boolean } = {}
+): Promise<string> {
+  const shouldNotify = options.notifyUnauthorized !== false;
+  let parsedDetail = '';
   try {
     const data = (await res.json()) as { detail?: unknown };
-    if (typeof data.detail === 'string') return data.detail;
+    if (typeof data.detail === 'string') parsedDetail = data.detail;
   } catch {
     /* ignore */
   }
-  if (res.status === 401) return '培训系统登录已失效';
+  if (res.status === 401) {
+    if (shouldNotify) {
+      trainingUnauthorizedHandler?.();
+      if (
+        !parsedDetail ||
+        /could not validate credentials/i.test(parsedDetail) ||
+        /not authenticated/i.test(parsedDetail)
+      ) {
+        return '培训系统登录态已过期，请重新验证培训账号';
+      }
+    }
+    return parsedDetail || '培训系统登录已失效';
+  }
+  if (parsedDetail) return parsedDetail;
   if (res.status === 403) return '当前培训账号无该项查看权限';
   return `培训系统请求失败 (${res.status})`;
 }
@@ -49,7 +75,7 @@ export async function loginTraining(
     }),
   });
   if (!res.ok) {
-    throw new Error(await parseError(res));
+    throw new Error(await parseError(res, { notifyUnauthorized: false }));
   }
   return (await res.json()) as { access_token: string; user: TrainingUser };
 }
