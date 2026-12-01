@@ -547,16 +547,75 @@ export interface MonthlyWorkReport {
   updated_at?: string | null;
 }
 
+export type TrainingUserRole =
+  | '管理员'
+  | '培训负责人'
+  | '培训考核编辑员'
+  | '培训考核查询员'
+  | '普通人员';
+
+export type TrainingPersonnelType = '本科室人员' | '外部人员';
+export type TrainingEmploymentStatus = '在岗' | '退休' | '离职';
+export type TrainingInstrumentStatus = '正常' | '维护中' | '校准中' | '维修中' | '停用';
+export type TrainingMaintenanceType = '校准' | '维护' | '维修' | '核查';
+export type TrainingAssessmentResult = '通过' | '不通过';
+
+export const TRAINING_DEPARTMENT_OPTIONS = [
+  '临床研究部',
+  '受试库',
+  '检测部（斑贴组）',
+  '检测部（防晒组）',
+  '质管部',
+  '皮肤科学创新转化部',
+  '统计室',
+  '办公室',
+] as const;
+
+export const TRAINING_USER_ROLES: TrainingUserRole[] = [
+  '管理员',
+  '培训负责人',
+  '培训考核编辑员',
+  '培训考核查询员',
+  '普通人员',
+];
+
+export const TRAINING_INSTRUMENT_STATUSES: TrainingInstrumentStatus[] = [
+  '正常',
+  '维护中',
+  '校准中',
+  '维修中',
+  '停用',
+];
+
+export const TRAINING_MAINTENANCE_TYPES: TrainingMaintenanceType[] = [
+  '校准',
+  '维护',
+  '维修',
+  '核查',
+];
+
 export interface TrainingUser {
   id: number;
   name: string;
   employee_id?: string | null;
   department?: string | null;
-  personnel_type?: string;
-  employment_status?: string;
-  role: string;
+  personnel_type?: TrainingPersonnelType | string;
+  employment_status?: TrainingEmploymentStatus | string;
+  role: TrainingUserRole | string;
   phone?: string | null;
   can_login?: boolean;
+  must_change_password?: boolean;
+  is_temporary_employee_id?: boolean;
+  created_at?: string | null;
+}
+
+export interface EmployeeIdCorrectionResult {
+  user_id: number;
+  old_employee_id?: string | null;
+  new_employee_id: string;
+  reason: string;
+  changed_by: number;
+  created_at: string;
 }
 
 export interface TrainingInstrument {
@@ -566,9 +625,113 @@ export interface TrainingInstrument {
   category?: string | null;
   manufacturer?: string | null;
   model?: string | null;
+  serial_number?: string | null;
   location?: string | null;
-  status?: string | null;
+  commissioned_date?: string | null;
+  responsible_person_id?: number | null;
+  status?: TrainingInstrumentStatus | string | null;
   responsible_person_name?: string | null;
+  created_at?: string | null;
+}
+
+export interface InstrumentMaintenanceRecord {
+  id: number;
+  instrument_id: number;
+  record_type: TrainingMaintenanceType | string;
+  performed_date: string;
+  next_due_date?: string | null;
+  result?: string | null;
+  service_provider?: string | null;
+  reference_number?: string | null;
+  notes?: string | null;
+  created_by?: number | null;
+  creator_name?: string | null;
+  created_at: string;
+}
+
+export interface InstrumentMaintenanceReminder extends InstrumentMaintenanceRecord {
+  instrument_name: string;
+  instrument_asset_code?: string | null;
+  days_until_due: number;
+  reminder_level: 'expired' | 'urgent' | 'warning' | string;
+}
+
+export interface DuplicateInstrumentItem {
+  id: number;
+  name: string;
+  model?: string | null;
+  status: string;
+  training_count: number;
+  assessment_count: number;
+  authorization_count: number;
+}
+
+export interface DuplicateInstrumentGroup {
+  group_key: string;
+  display_name: string;
+  instruments: DuplicateInstrumentItem[];
+}
+
+export interface AuthorizationMergePreview {
+  user_id: number;
+  user_name?: string | null;
+  canonical_auth_id?: number | null;
+  source_auth_id: number;
+  merged_is_authorized: boolean;
+  merged_expiry_date?: string | null;
+  action: string;
+}
+
+export interface InstrumentMergePreview {
+  canonical_id: number;
+  canonical_name: string;
+  source_ids: number[];
+  source_names: string[];
+  training_records_to_move: number;
+  assessment_records_to_move: number;
+  maintenance_records_to_move: number;
+  authorizations_to_move: number;
+  authorizations_to_merge: AuthorizationMergePreview[];
+  instruments_to_delete: number[];
+}
+
+export interface InstrumentMergeResult {
+  canonical_id: number;
+  final_canonical_id: number;
+  canonical_name: string;
+  merged_source_ids: number[];
+  training_records_moved: number;
+  assessment_records_moved: number;
+  maintenance_records_moved: number;
+  authorizations_moved: number;
+  authorizations_merged: number;
+  authorizations_deleted: number;
+  deleted_instrument_ids: number[];
+  id_resequence_applied?: boolean;
+}
+
+export interface TrainingSubjectCategory {
+  id: number;
+  name: string;
+  sort_order: number;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+  subject_count?: number | null;
+}
+
+export interface TrainingSubject {
+  id: number;
+  category_id: number;
+  code?: string | null;
+  name: string;
+  description?: string | null;
+  requires_assessment: boolean;
+  is_active: boolean;
+  sort_order: number;
+  created_at?: string;
+  updated_at?: string;
+  category_name?: string | null;
 }
 
 export interface TrainingAuthorization {
@@ -576,8 +739,11 @@ export interface TrainingAuthorization {
   user_id: number;
   instrument_id: number;
   is_authorized: boolean;
+  authorized_by?: number | null;
   authorized_date?: string | null;
   expiry_date?: string | null;
+  created_at?: string;
+  updated_at?: string;
   user_name?: string | null;
   instrument_name?: string | null;
   authorizer_name?: string | null;
@@ -593,18 +759,20 @@ export interface ExpiringAuthorization extends TrainingAuthorization {
 
 export interface AssessmentRecordLite {
   id: number;
-  user_id?: number;
+  user_id: number;
   instrument_id?: number | null;
   subject_id?: number | null;
-  assessment_date?: string | null;
-  assessor?: string | null;
+  assessment_date: string;
+  assessor: string;
   theory_score?: number | null;
   practical_score?: number | null;
-  result?: string | null;
+  result: TrainingAssessmentResult | string;
   original_assessment_number?: string | null;
+  created_at?: string;
   user_name?: string | null;
   instrument_name?: string | null;
   subject_name?: string | null;
+  category_name?: string | null;
 }
 
 export interface TrainingRecordItem {
@@ -617,9 +785,89 @@ export interface TrainingRecordItem {
   content?: string | null;
   duration_minutes?: number | null;
   original_training_number?: string | null;
+  created_at?: string;
   user_name?: string | null;
   instrument_name?: string | null;
   subject_name?: string | null;
+  category_name?: string | null;
+}
+
+export interface TrainingOperationLog {
+  id: number;
+  user_id?: number | null;
+  action: string;
+  target_type?: string | null;
+  target_id?: number | null;
+  created_at: string;
+  operator_name?: string | null;
+}
+
+export interface LabExcelSheetInfo {
+  sheet_names: string[];
+  default_sheet: string;
+}
+
+export interface LabExcelImportResult {
+  sheet_name: string;
+  dry_run: boolean;
+  rows_scanned: number;
+  counters: {
+    training_created: number;
+    training_skipped: number;
+    assessment_created: number;
+    assessment_skipped: number;
+    authorization_created: number;
+    authorization_skipped: number;
+    users_created: number;
+    instruments_created: number;
+  };
+  issues: Array<{ row: number; message: string }>;
+  total_issues: number;
+  issues_truncated: boolean;
+  import_batch_id?: number | null;
+}
+
+export interface HistoricalImportResult {
+  dry_run: boolean;
+  rows_scanned: number;
+  counters: {
+    categories_created: number;
+    subjects_created: number;
+    users_created: number;
+    users_matched: number;
+    training_created: number;
+    training_skipped: number;
+    assessment_created: number;
+    assessment_skipped: number;
+    events_skipped: number;
+  };
+  issues: Array<{ sheet: string; row: number; message: string }>;
+  total_issues: number;
+  issues_truncated: boolean;
+  import_batch_id?: number | null;
+}
+
+export interface HistoricalNumberBackfillResult {
+  dry_run: boolean;
+  counters: {
+    training_records_scanned: number;
+    training_records_matched: number;
+    training_records_updated: number;
+    training_records_skipped: number;
+    assessment_events_scanned: number;
+    assessment_events_matched: number;
+    assessment_records_updated: number;
+    assessment_events_skipped: number;
+  };
+  issues: Array<{
+    source: string;
+    sheet?: string | null;
+    row?: number | null;
+    message: string;
+  }>;
+  total_issues: number;
+  issues_truncated: boolean;
+  import_batch_id?: number | null;
 }
 
 /* ── M2: Study Data Collection Blueprint & Office-Like Spreadsheet ── */
