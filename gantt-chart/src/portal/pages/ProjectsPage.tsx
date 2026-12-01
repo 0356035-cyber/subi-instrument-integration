@@ -1067,7 +1067,68 @@ export function ProjectsPage({
             支持无刷新分段筛选、卡片与表格双视图切换，点击任意项目进入工作台详情。
           </p>
         </div>
-        <Space>
+        <Space wrap>
+          <Button
+            icon={<DownloadOutlined />}
+            disabled={filteredProjects.length === 0}
+            onClick={() => {
+              const escapeCsv = (val: unknown) => {
+                const s = String(val ?? '');
+                return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+              };
+              const headers = [
+                '项目编号',
+                '项目名称',
+                '研究主分类',
+                '已启用模块',
+                '项目状态',
+                '报告进展',
+                '申办方',
+                '负责人',
+                '基线日期',
+                '资料数',
+                '数据集数',
+                '最近更新',
+              ];
+              const lines = [
+                headers.map(escapeCsv).join(','),
+                ...filteredProjects.map((p) =>
+                  [
+                    p.project_code || '',
+                    p.name || '',
+                    p.project_category_label || '功效性',
+                    (p.enabled_modules || [])
+                      .map((m) => MODULE_SHORT_LABELS[m] || m)
+                      .join('、'),
+                    p.status || '',
+                    p.report_progress || '',
+                    p.sponsor || '',
+                    p.owner_employee_id || '',
+                    p.baseline_date || '',
+                    p.document_count ?? 0,
+                    p.dataset_count ?? 0,
+                    (p.updated_at || '').slice(0, 10),
+                  ]
+                    .map(escapeCsv)
+                    .join(',')
+                ),
+              ];
+              const blob = new Blob(['\uFEFF' + lines.join('\r\n')], {
+                type: 'text/csv;charset=utf-8',
+              });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `临床研究项目汇总台账_${new Date().toISOString().slice(0, 10)}.csv`;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+              message.success(`已导出 ${filteredProjects.length} 个项目的汇总台账 (.csv)`);
+            }}
+          >
+            导出汇总表
+          </Button>
           <Button
             icon={<ReloadOutlined />}
             onClick={() => void onRefreshProjects()}

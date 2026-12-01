@@ -593,7 +593,33 @@ export interface ExpiringAuthorization extends TrainingAuthorization {
 
 export interface AssessmentRecordLite {
   id: number;
+  user_id?: number;
+  instrument_id?: number | null;
+  subject_id?: number | null;
+  assessment_date?: string | null;
+  assessor?: string | null;
+  theory_score?: number | null;
+  practical_score?: number | null;
   result?: string | null;
+  original_assessment_number?: string | null;
+  user_name?: string | null;
+  instrument_name?: string | null;
+  subject_name?: string | null;
+}
+
+export interface TrainingRecordItem {
+  id: number;
+  user_id: number;
+  instrument_id?: number | null;
+  subject_id?: number | null;
+  training_date: string;
+  trainer: string;
+  content?: string | null;
+  duration_minutes?: number | null;
+  original_training_number?: string | null;
+  user_name?: string | null;
+  instrument_name?: string | null;
+  subject_name?: string | null;
 }
 
 /* ── M2: Study Data Collection Blueprint & Office-Like Spreadsheet ── */

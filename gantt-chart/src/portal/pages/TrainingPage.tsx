@@ -34,10 +34,15 @@ import type {
   ExpiringAuthorization,
   TrainingAuthorization,
   TrainingInstrument,
+  TrainingRecordItem,
   TrainingUser,
 } from '../api/types';
 import { HorizontalBarChart } from '../components/Charts';
 import { StatusPill } from '../components/StatusPill';
+import {
+  TrainingDirectoryPanel,
+  TrainingRecordsCenter,
+} from '../components/TrainingManagementPanel';
 import { useAuthStore } from '../store/authStore';
 
 function getLegacyTrainingUrl(): string {
@@ -52,6 +57,7 @@ export function TrainingPage({
   bffInstruments,
   authorizations,
   expiringAuths,
+  trainingRecords = [],
   assessments,
   onRefresh,
 }: {
@@ -61,11 +67,25 @@ export function TrainingPage({
   bffInstruments: TrainingInstrument[];
   authorizations: TrainingAuthorization[];
   expiringAuths: ExpiringAuthorization[];
+  trainingRecords?: TrainingRecordItem[];
   assessments: AssessmentRecordLite[];
   onRefresh: () => void;
 }) {
-  const { subiToken, subiUser, trainingUser, trainingNotice, loginTrainingOnly } =
-    useAuthStore();
+  const {
+    subiToken,
+    subiUser,
+    trainingToken,
+    trainingUser,
+    trainingNotice,
+    loginTrainingOnly,
+  } = useAuthStore();
+
+  const canManageTraining = Boolean(
+    trainingUser &&
+      ['admin', 'administrator', 'manager', 'trainer', 'authorizer', '管理员', '培训管理员', '授权人'].includes(
+        (trainingUser.role || '').trim().toLowerCase()
+      )
+  );
 
   const [loginBusy, setLoginBusy] = useState(false);
   const [instrumentSearch, setInstrumentSearch] = useState('');
@@ -456,6 +476,39 @@ export function TrainingPage({
                 </div>
               ),
             },
+            ...(trainingUser && trainingToken
+              ? [
+                  {
+                    key: 'records',
+                    label: `培训 / 考核 / 授权记录 (${authorizations.length})`,
+                    children: (
+                      <TrainingRecordsCenter
+                        trainingToken={trainingToken}
+                        users={users}
+                        instruments={activeInstruments}
+                        authorizations={authorizations}
+                        trainingRecords={trainingRecords}
+                        assessments={assessments}
+                        canManage={canManageTraining}
+                        onRefresh={onRefresh}
+                      />
+                    ),
+                  },
+                  {
+                    key: 'directory',
+                    label: `人员与仪器台账 (${activeInstruments.length})`,
+                    children: (
+                      <TrainingDirectoryPanel
+                        trainingToken={trainingToken}
+                        users={users}
+                        instruments={activeInstruments}
+                        canManage={canManageTraining}
+                        onRefresh={onRefresh}
+                      />
+                    ),
+                  },
+                ]
+              : []),
             {
               key: 'inquiry',
               label: '联邦资质速查（BFF）',

@@ -1,5 +1,5 @@
 import { Spin } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import './App.css';
 import './portal/portal.css';
 import {
@@ -12,6 +12,7 @@ import {
   listExpiringAuthorizations,
   listTrainingAuthorizations,
   listTrainingInstruments,
+  listTrainingRecordsLite,
   listTrainingUsers,
 } from './portal/api/trainingClient';
 import type {
@@ -22,18 +23,32 @@ import type {
   ProjectItem,
   TrainingAuthorization,
   TrainingInstrument,
+  TrainingRecordItem,
   TrainingUser,
 } from './portal/api/types';
 import { LoginView } from './portal/components/LoginView';
 import { PortalShell } from './portal/components/PortalShell';
 import { DashboardPage } from './portal/pages/DashboardPage';
-import { DocumentsPage } from './portal/pages/DocumentsPage';
-import { GanttPage } from './portal/pages/GanttPage';
-import { ProjectsPage } from './portal/pages/ProjectsPage';
-import { SchedulePage } from './portal/pages/SchedulePage';
-import { TrainingPage } from './portal/pages/TrainingPage';
-import { WorklogsPage } from './portal/pages/WorklogsPage';
 import { useAuthStore } from './portal/store/authStore';
+
+const DocumentsPage = lazy(() =>
+  import('./portal/pages/DocumentsPage').then((m) => ({ default: m.DocumentsPage }))
+);
+const GanttPage = lazy(() =>
+  import('./portal/pages/GanttPage').then((m) => ({ default: m.GanttPage }))
+);
+const ProjectsPage = lazy(() =>
+  import('./portal/pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage }))
+);
+const SchedulePage = lazy(() =>
+  import('./portal/pages/SchedulePage').then((m) => ({ default: m.SchedulePage }))
+);
+const TrainingPage = lazy(() =>
+  import('./portal/pages/TrainingPage').then((m) => ({ default: m.TrainingPage }))
+);
+const WorklogsPage = lazy(() =>
+  import('./portal/pages/WorklogsPage').then((m) => ({ default: m.WorklogsPage }))
+);
 
 export default function App() {
   const { initializing, subiToken, trainingToken, bootstrap } = useAuthStore();
@@ -52,6 +67,7 @@ export default function App() {
     TrainingAuthorization[]
   >([]);
   const [expiringAuths, setExpiringAuths] = useState<ExpiringAuthorization[]>([]);
+  const [trainingRecords, setTrainingRecords] = useState<TrainingRecordItem[]>([]);
   const [assessments, setAssessments] = useState<AssessmentRecordLite[]>([]);
 
   useEffect(() => {
@@ -72,23 +88,26 @@ export default function App() {
       if (bffInstRes.status === 'fulfilled') setBffInstruments(bffInstRes.value);
 
       if (trainingToken) {
-        const [uRes, iRes, aRes, eRes, assessRes] = await Promise.allSettled([
+        const [uRes, iRes, aRes, eRes, tRecRes, assessRes] = await Promise.allSettled([
           listTrainingUsers(trainingToken),
           listTrainingInstruments(trainingToken),
           listTrainingAuthorizations(trainingToken),
           listExpiringAuthorizations(trainingToken, 30),
+          listTrainingRecordsLite(trainingToken),
           listAssessmentRecordsLite(trainingToken),
         ]);
         if (uRes.status === 'fulfilled') setTrainingUsers(uRes.value);
         if (iRes.status === 'fulfilled') setTrainingInstruments(iRes.value);
         if (aRes.status === 'fulfilled') setTrainingAuthorizations(aRes.value);
         if (eRes.status === 'fulfilled') setExpiringAuths(eRes.value);
+        if (tRecRes.status === 'fulfilled') setTrainingRecords(tRecRes.value);
         if (assessRes.status === 'fulfilled') setAssessments(assessRes.value);
       } else {
         setTrainingUsers([]);
         setTrainingInstruments([]);
         setTrainingAuthorizations([]);
         setExpiringAuths([]);
+        setTrainingRecords([]);
         setAssessments([]);
       }
     } finally {
@@ -156,43 +175,52 @@ export default function App() {
         />
       )}
 
-      {route === 'projects' && (
-        <ProjectsPage
-          projects={projects}
-          loading={loading}
-          selectedProjectId={selectedProjectId}
-          onSelectProject={setSelectedProjectId}
-          onRefreshProjects={refreshAll}
-        />
-      )}
+      <Suspense
+        fallback={
+          <div style={{ padding: '72px 0', textAlign: 'center' }}>
+            <Spin size="large" tip="正在加载模块..." />
+          </div>
+        }
+      >
+        {route === 'projects' && (
+          <ProjectsPage
+            projects={projects}
+            loading={loading}
+            selectedProjectId={selectedProjectId}
+            onSelectProject={setSelectedProjectId}
+            onRefreshProjects={refreshAll}
+          />
+        )}
 
-      {route === 'documents' && (
-        <DocumentsPage
-          generalDocs={generalDocs}
-          loading={loading}
-          initialCategory={docInitialCategory}
-          onRefresh={refreshAll}
-        />
-      )}
+        {route === 'documents' && (
+          <DocumentsPage
+            generalDocs={generalDocs}
+            loading={loading}
+            initialCategory={docInitialCategory}
+            onRefresh={refreshAll}
+          />
+        )}
 
-      {route === 'schedule' && <SchedulePage projects={projects} />}
+        {route === 'schedule' && <SchedulePage projects={projects} />}
 
-      {route === 'worklogs' && <WorklogsPage projects={projects} />}
+        {route === 'worklogs' && <WorklogsPage projects={projects} />}
 
-      {route === 'training' && (
-        <TrainingPage
-          loading={loading}
-          users={trainingUsers}
-          instruments={trainingInstruments}
-          bffInstruments={bffInstruments}
-          authorizations={trainingAuthorizations}
-          expiringAuths={expiringAuths}
-          assessments={assessments}
-          onRefresh={() => void refreshAll()}
-        />
-      )}
+        {route === 'training' && (
+          <TrainingPage
+            loading={loading}
+            users={trainingUsers}
+            instruments={trainingInstruments}
+            bffInstruments={bffInstruments}
+            authorizations={trainingAuthorizations}
+            expiringAuths={expiringAuths}
+            trainingRecords={trainingRecords}
+            assessments={assessments}
+            onRefresh={() => void refreshAll()}
+          />
+        )}
 
-      {route === 'gantt' && <GanttPage />}
+        {route === 'gantt' && <GanttPage />}
+      </Suspense>
     </PortalShell>
   );
 }
