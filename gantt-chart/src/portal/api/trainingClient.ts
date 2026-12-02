@@ -21,7 +21,9 @@ import type {
   TrainingUser,
 } from './types';
 
-const TRAINING_API = '/training-api';
+// Route all unified portal training/instrument operations through the Portal BFF proxy,
+// which enforces independent Portal multi-position RBAC & department/self data scoping.
+const TRAINING_API = '/api/portal/training';
 
 let trainingUnauthorizedHandler: (() => void) | null = null;
 

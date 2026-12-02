@@ -7,11 +7,13 @@ import {
   ExportOutlined,
   FileDoneOutlined,
   FolderOpenOutlined,
+  KeyOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   SafetyCertificateOutlined,
   ScheduleOutlined,
+  TeamOutlined,
 } from '@ant-design/icons';
 import {
   Badge,
@@ -20,34 +22,31 @@ import {
   Drawer,
   Dropdown,
   Empty,
+  Form,
+  Input,
   Layout,
+  Modal,
   Space,
+  Tag,
   Tooltip,
   message,
 } from 'antd';
 import type { MenuProps } from 'antd';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { PortalRoute } from '../api/types';
 import { useAuthStore } from '../store/authStore';
 
 const { Sider, Header, Content } = Layout;
 
-const ROLE_LABELS: Record<string, string> = {
-  admin: '临床研究部主任',
-  schedule_manager: '科室主任',
-  system_maintainer: '系统维护员',
-  editor: '编辑者',
-  viewer: '查看者',
-};
-
 const ROUTE_META: Record<PortalRoute, { group: string; label: string }> = {
-  dashboard: { group: '总览', label: '一体化驾驶舱' },
-  projects: { group: 'Sub-I 临床研究', label: '临床研究项目中心' },
-  schedule: { group: 'Sub-I 临床研究', label: '日历与科室周排班' },
-  documents: { group: 'Sub-I 临床研究', label: '通用资料库' },
+  dashboard: { group: '工作台', label: '一体化驾驶舱' },
+  projects: { group: '临床研究', label: '临床研究项目中心' },
+  schedule: { group: '临床研究', label: '日历与科室周排班' },
+  documents: { group: '公共与资料', label: '通用资料库' },
   worklogs: { group: '个人实绩', label: '工作记录与月报' },
-  gantt: { group: '检测排程', label: '检测排程甘特图' },
-  training: { group: '培训与仪器系统', label: '培训与授权中心' },
+  gantt: { group: '临床研究', label: '检测排程甘特图' },
+  training: { group: '仪器与培训授权', label: '培训与授权中心' },
+  org_admin: { group: '平台管理', label: '组织与权限管理' },
 };
 
 function getLegacyHostUrl(port: number): string {
@@ -72,36 +71,77 @@ export function PortalShell({
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [pwdModalOpen, setPwdModalOpen] = useState(false);
+  const [pwdSaving, setPwdSaving] = useState(false);
+  const [pwdForm] = Form.useForm();
+
   const {
-    subiUser,
-    trainingUser,
+    portalProfile,
+    visibleModules,
     pendingChanges,
+    changePassword,
     dismissPendingChanges,
     logoutAll,
   } = useAuthStore();
 
   const totalNotifs = pendingChanges.length;
-  const userName = subiUser?.full_name || subiUser?.employee_id || '用户';
-  const roleLabel = ROLE_LABELS[subiUser?.role || ''] || subiUser?.role || '成员';
+  const userName = portalProfile?.full_name || portalProfile?.employee_id || '用户';
+  const deptLabel =
+    portalProfile?.departments.map((d) => d.name).join(' / ') || '本科室在岗';
+  const posLabel =
+    portalProfile?.positions.map((p) => p.name).join(' · ') || '在岗人员';
   const avatarChar = userName.slice(-2);
+
+  const visibleSet = useMemo(() => new Set(visibleModules), [visibleModules]);
+
+  const handleChangeOwnPassword = async () => {
+    const v = await pwdForm.validateFields();
+    if (v.newPassword !== v.confirmPassword) {
+      message.error('两次输入的新密码不一致');
+      return;
+    }
+    setPwdSaving(true);
+    try {
+      await changePassword(v.oldPassword, v.newPassword);
+      message.success('平台登录密码修改成功');
+      setPwdModalOpen(false);
+      pwdForm.resetFields();
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : '修改密码失败');
+    } finally {
+      setPwdSaving(false);
+    }
+  };
 
   const userMenuItems: MenuProps['items'] = [
     {
       key: 'info',
       disabled: true,
       label: (
-        <div style={{ padding: '2px 0' }}>
+        <div style={{ padding: '4px 0', maxWidth: 260 }}>
           <div style={{ fontWeight: 700, color: '#0F172A' }}>
-            {userName}（{subiUser?.employee_id}）
+            {userName}（{portalProfile?.employee_id}）
           </div>
-          <div style={{ fontSize: 12, color: '#64748B' }}>
-            {roleLabel}
-            {subiUser?.job_title ? ` · ${subiUser.job_title}` : ''}
+          <div style={{ fontSize: 12, color: '#2563EB', marginTop: 2 }}>{deptLabel}</div>
+          <div style={{ marginTop: 6 }}>
+            <Space size={[4, 4]} wrap>
+              {(portalProfile?.positions || []).map((p) => (
+                <Tag key={p.code} color="geekblue" style={{ marginInlineEnd: 0, fontSize: 11 }}>
+                  {p.name}
+                </Tag>
+              ))}
+            </Space>
           </div>
         </div>
       ),
     },
     { type: 'divider' },
+    {
+      key: 'change-pwd',
+      icon: <KeyOutlined />,
+      label: '修改平台登录密码',
+      onClick: () => setPwdModalOpen(true),
+    },
     {
       key: 'legacy-subi',
       icon: <ExportOutlined />,
@@ -127,7 +167,7 @@ export function PortalShell({
     },
   ];
 
-  const navGroups: Array<{
+  const allNavGroups: Array<{
     label: string;
     items: Array<{
       key: PortalRoute;
@@ -138,13 +178,24 @@ export function PortalShell({
     }>;
   }> = [
     {
-      label: '工作台',
+      label: '工作台与公共板块',
       items: [
         { key: 'dashboard', label: '一体化驾驶舱', icon: <AppstoreOutlined /> },
+        {
+          key: 'documents',
+          label: '通用资料库',
+          icon: <BookOutlined />,
+          badge: docCount,
+        },
+        {
+          key: 'worklogs',
+          label: '工作记录与月报',
+          icon: <FileDoneOutlined />,
+        },
       ],
     },
     {
-      label: 'Sub-I 临床研究',
+      label: '临床研究板块',
       items: [
         {
           key: 'projects',
@@ -157,27 +208,11 @@ export function PortalShell({
           label: '日历与周排班',
           icon: <ScheduleOutlined />,
         },
-        {
-          key: 'documents',
-          label: '通用资料库',
-          icon: <BookOutlined />,
-          badge: docCount,
-        },
         { key: 'gantt', label: '检测排程甘特图', icon: <CalendarOutlined /> },
       ],
     },
     {
-      label: '个人实绩',
-      items: [
-        {
-          key: 'worklogs',
-          label: '工作记录与月报',
-          icon: <FileDoneOutlined />,
-        },
-      ],
-    },
-    {
-      label: '培训与仪器授权',
+      label: '仪器与培训授权',
       items: [
         {
           key: 'training',
@@ -188,9 +223,34 @@ export function PortalShell({
         },
       ],
     },
+    {
+      label: '平台管理',
+      items: [
+        {
+          key: 'org_admin',
+          label: '组织与权限管理',
+          icon: <TeamOutlined />,
+        },
+      ],
+    },
   ];
 
-  const currentMeta = ROUTE_META[activeRoute];
+  const navGroups = allNavGroups
+    .map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (item) => visibleSet.size === 0 || visibleSet.has(item.key)
+      ),
+    }))
+    .filter((g) => g.items.length > 0);
+
+  const currentMeta = ROUTE_META[activeRoute] || ROUTE_META.dashboard;
+  const scopeLabel =
+    portalProfile?.training_capabilities.scope === 'all'
+      ? '全科室视角'
+      : portalProfile?.training_capabilities.scope === 'dept'
+      ? '本部门视角'
+      : '本人视角';
 
   return (
     <Layout className="portal-shell">
@@ -206,8 +266,8 @@ export function PortalShell({
             <div className="portal-brand-logo">SI</div>
             {!collapsed && (
               <div className="portal-brand-text">
-                <div className="portal-brand-name">Sub-I 工作台</div>
-                <div className="portal-brand-sub">临床研究 · 培训授权</div>
+                <div className="portal-brand-name">科室一体化工作台</div>
+                <div className="portal-brand-sub">{deptLabel}</div>
               </div>
             )}
           </div>
@@ -260,7 +320,7 @@ export function PortalShell({
           {!collapsed && (
             <div className="portal-sider-footer">
               <div className="portal-legacy-box">
-                <div className="portal-legacy-title">旧版功能直达（平滑过渡）</div>
+                <div className="portal-legacy-title">旧版系统直达（独立登录）</div>
                 <div className="portal-legacy-links">
                   <a
                     className="portal-legacy-link"
@@ -307,15 +367,12 @@ export function PortalShell({
           </div>
 
           <div className="portal-header-right">
-            <Tooltip title="Sub-I 临床研究后端 (:8001) 与 培训授权后端 (:8000) 独立运行状态">
+            <Tooltip title={`独立认证会话已连通（培训与授权权限范围：${scopeLabel}）`}>
               <span className="portal-sys-status">
                 <span className="portal-status-dot online" />
-                Sub-I 已连接
+                独立认证 · {deptLabel}
                 <span style={{ color: '#CBD5E1' }}>|</span>
-                <span
-                  className={`portal-status-dot ${trainingUser ? 'online' : 'warn'}`}
-                />
-                {trainingUser ? '培训系统已连通' : '培训待登录'}
+                <span>{scopeLabel}</span>
               </span>
             </Tooltip>
 
@@ -337,7 +394,17 @@ export function PortalShell({
                 <div className="portal-user-avatar">{avatarChar}</div>
                 <div>
                   <div className="portal-user-chip-name">{userName}</div>
-                  <div className="portal-user-chip-role">{roleLabel}</div>
+                  <div
+                    className="portal-user-chip-role"
+                    style={{
+                      maxWidth: 180,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {posLabel}
+                  </div>
                 </div>
               </div>
             </Dropdown>
@@ -397,6 +464,41 @@ export function PortalShell({
           </Space>
         )}
       </Drawer>
+
+      <Modal
+        title="修改一体化平台登录密码"
+        open={pwdModalOpen}
+        onCancel={() => setPwdModalOpen(false)}
+        onOk={() => void handleChangeOwnPassword()}
+        confirmLoading={pwdSaving}
+      >
+        <Form form={pwdForm} layout="vertical">
+          <Form.Item
+            name="oldPassword"
+            label="当前密码"
+            rules={[{ required: true, message: '请输入当前密码' }]}
+          >
+            <Input.Password autoComplete="current-password" />
+          </Form.Item>
+          <Form.Item
+            name="newPassword"
+            label="新密码（至少 6 位）"
+            rules={[
+              { required: true, message: '请输入新密码' },
+              { min: 6, message: '新密码不少于 6 位' },
+            ]}
+          >
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item
+            name="confirmPassword"
+            label="确认新密码"
+            rules={[{ required: true, message: '请再次输入新密码' }]}
+          >
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+        </Form>
+      </Modal>
     </Layout>
   );
 }

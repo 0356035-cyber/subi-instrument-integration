@@ -7,17 +7,14 @@ import {
   ExportOutlined,
   FileExcelOutlined,
   KeyOutlined,
-  LockOutlined,
   ReadOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
   TeamOutlined,
   ToolOutlined,
-  UserOutlined,
 } from '@ant-design/icons';
 import {
-  Alert,
   Badge,
   Button,
   Empty,
@@ -39,7 +36,6 @@ import {
   queryBffQualificationsByPerson,
 } from '../api/subiClient';
 import {
-  changeTrainingPassword,
   listMaintenanceReminders,
   listSubjectCategories,
   listTrainingSubjects,
@@ -64,7 +60,7 @@ import { TrainingPeopleInstrumentsPanel } from '../components/training/TrainingP
 import { TrainingRecordsPanel } from '../components/training/TrainingRecordsPanel';
 import { TrainingSubjectsPanel } from '../components/training/TrainingSubjectsPanel';
 import { useAuthStore } from '../store/authStore';
-import { getTrainingCapabilities } from '../utils/trainingHelpers';
+import { getTrainingCapabilitiesFromPortal } from '../utils/trainingHelpers';
 
 function getLegacyTrainingUrl(): string {
   if (typeof window === 'undefined') return 'http://127.0.0.1:8501';
@@ -97,14 +93,16 @@ export function TrainingPage({
     subiUser,
     trainingToken,
     trainingUser,
-    trainingNotice,
-    loginTrainingOnly,
+    portalProfile,
+    changePassword,
   } = useAuthStore();
 
-  const caps = useMemo(() => getTrainingCapabilities(trainingUser), [trainingUser]);
+  const caps = useMemo(
+    () => getTrainingCapabilitiesFromPortal(portalProfile),
+    [portalProfile]
+  );
 
-  const [activeTab, setActiveTab] = useState<string>(trainingUser ? 'overview' : 'inquiry');
-  const [loginBusy, setLoginBusy] = useState(false);
+  const [activeTab, setActiveTab] = useState<string>('overview');
 
   /* Extra data loaded on-demand inside TrainingPage (subjects & maintenance reminders) */
   const [categories, setCategories] = useState<TrainingSubjectCategory[]>([]);
@@ -214,25 +212,7 @@ export function TrainingPage({
     };
   }, [authorizations, assessments, activeInstruments, users.length]);
 
-  const handleTrainingLogin = async (values: {
-    employeeId: string;
-    password: string;
-  }) => {
-    setLoginBusy(true);
-    try {
-      await loginTrainingOnly(values.employeeId, values.password);
-      message.success('已成功连通仪器培训与授权系统');
-      setActiveTab('overview');
-      onRefresh();
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : '培训系统登录失败');
-    } finally {
-      setLoginBusy(false);
-    }
-  };
-
   const handleChangePwd = async () => {
-    if (!trainingToken) return;
     const v = await pwdForm.validateFields();
     if (v.new_password !== v.confirm_password) {
       message.error('两次输入的新密码不一致');
@@ -240,8 +220,8 @@ export function TrainingPage({
     }
     setPwdBusy(true);
     try {
-      await changeTrainingPassword(trainingToken, v.old_password, v.new_password);
-      message.success('培训系统密码修改成功');
+      await changePassword(v.old_password, v.new_password);
+      message.success('一体化平台登录密码修改成功');
       setPwdOpen(false);
       pwdForm.resetFields();
     } catch (err) {
@@ -309,16 +289,19 @@ export function TrainingPage({
           </p>
         </div>
         <Space wrap>
-          {trainingUser && (
+          {portalProfile && (
             <Tag color="blue" style={{ padding: '4px 10px', fontSize: 12 }}>
-              培训账号：{trainingUser.name}（{trainingUser.role}）
+              数据范围：
+              {caps.scope === 'all'
+                ? '全科室管理/审计视角'
+                : caps.scope === 'dept'
+                ? '本部门人员视角'
+                : '本人培训授权视角'}
             </Tag>
           )}
-          {trainingUser && (
-            <Button icon={<KeyOutlined />} onClick={() => setPwdOpen(true)}>
-              修改培训密码
-            </Button>
-          )}
+          <Button icon={<KeyOutlined />} onClick={() => setPwdOpen(true)}>
+            修改平台密码
+          </Button>
           <Button
             icon={<ReloadOutlined />}
             onClick={handleRefreshAll}
@@ -343,57 +326,8 @@ export function TrainingPage({
             {
               key: 'overview',
               label: '全景看板',
-              children: !trainingUser ? (
-                <div style={{ maxWidth: 460, margin: '20px auto', padding: '10px 0' }}>
-                  <Alert
-                    type="info"
-                    showIcon
-                    message="需要单独验证培训系统账号"
-                    description={
-                      trainingNotice ||
-                      '两个系统的登录密码与角色相互独立。使用已开通培训系统登录权限的工号与密码连通后，即可在本站使用全部 11 项培训、考核、授权与导入功能（不影响「联邦速查」使用）。'
-                    }
-                    style={{ marginBottom: 18 }}
-                  />
-                  <Form
-                    layout="vertical"
-                    initialValues={{ employeeId: subiUser?.employee_id || '' }}
-                    onFinish={(v) => void handleTrainingLogin(v)}
-                  >
-                    <Form.Item
-                      name="employeeId"
-                      label="培训系统工号"
-                      rules={[{ required: true, message: '请输入工号' }]}
-                    >
-                      <Input prefix={<UserOutlined />} placeholder="请输入工号" />
-                    </Form.Item>
-                    <Form.Item
-                      name="password"
-                      label="培训系统密码"
-                      rules={[{ required: true, message: '请输入密码' }]}
-                    >
-                      <Input.Password prefix={<LockOutlined />} placeholder="请输入密码" />
-                    </Form.Item>
-                    <Button type="primary" htmlType="submit" block loading={loginBusy}>
-                      连通仪器培训系统
-                    </Button>
-                  </Form>
-                </div>
-              ) : (
+              children: (
                 <div>
-                  {trainingUser.must_change_password && (
-                    <Alert
-                      type="warning"
-                      showIcon
-                      style={{ marginBottom: 14 }}
-                      message="安全提示：您的培训系统账号仍在使用初始密码"
-                      action={
-                        <Button size="small" type="primary" onClick={() => setPwdOpen(true)}>
-                          立即修改密码
-                        </Button>
-                      }
-                    />
-                  )}
 
                   <div className="kpi-grid">
                     <div
@@ -855,9 +789,9 @@ export function TrainingPage({
         />
       </div>
 
-      {/* ── Change Training Password Modal ── */}
+      {/* ── Change Portal Password Modal ── */}
       <Modal
-        title="修改培训系统账号密码"
+        title="修改一体化平台登录密码"
         open={pwdOpen}
         onCancel={() => setPwdOpen(false)}
         onOk={() => void handleChangePwd()}

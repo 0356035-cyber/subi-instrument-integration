@@ -5,7 +5,119 @@ export type PortalRoute =
   | 'schedule'
   | 'worklogs'
   | 'training'
-  | 'gantt';
+  | 'gantt'
+  | 'org_admin';
+
+export interface PortalDepartmentItem {
+  code: string;
+  name: string;
+  parent_code?: string | null;
+  sort_order: number;
+  description: string;
+}
+
+export interface PortalPositionItem {
+  code: string;
+  name: string;
+  group_name: string;
+  sort_order: number;
+  permissions: string[];
+  description: string;
+}
+
+export interface PortalModuleItem {
+  code: string;
+  label: string;
+  group_name: string;
+  sort_order: number;
+  is_public: boolean;
+  is_implemented: boolean;
+  department_codes: string[];
+  description: string;
+}
+
+export interface PortalTrainingCapabilities {
+  scope: 'all' | 'dept' | 'self' | string;
+  is_admin: boolean;
+  can_manage_users: boolean;
+  can_manage_instruments: boolean;
+  can_manage_subjects: boolean;
+  can_manage_training_records: boolean;
+  can_manage_assessments: boolean;
+  can_manage_authorizations: boolean;
+  can_approve_authorizations: boolean;
+  can_view_maintenance: boolean;
+  can_view_statistics: boolean;
+  can_view_expiring: boolean;
+  can_import_and_logs: boolean;
+  can_view_audit_logs: boolean;
+}
+
+export interface PortalProfile {
+  employee_id: string;
+  full_name: string;
+  is_in_department: boolean;
+  employment_status: string;
+  is_active: boolean;
+  must_change_password: boolean;
+  phone?: string | null;
+  notes: string;
+  departments: PortalDepartmentItem[];
+  department_codes: string[];
+  expanded_department_codes: string[];
+  positions: PortalPositionItem[];
+  position_codes: string[];
+  permissions: string[];
+  visible_modules: string[];
+  training_capabilities: PortalTrainingCapabilities;
+  last_login_at?: string | null;
+}
+
+export interface PortalLoginResponse {
+  access_token: string;
+  token_type: string;
+  profile: PortalProfile;
+}
+
+export interface PortalCatalog {
+  departments: PortalDepartmentItem[];
+  positions: PortalPositionItem[];
+  modules: PortalModuleItem[];
+}
+
+export interface PortalAccountAdminItem {
+  id: number;
+  employee_id: string;
+  full_name: string;
+  is_in_department: boolean;
+  employment_status: string;
+  is_active: boolean;
+  login_eligible: boolean;
+  ineligible_reason: string;
+  must_change_password: boolean;
+  phone?: string | null;
+  notes: string;
+  department_codes: string[];
+  department_names: string[];
+  position_codes: string[];
+  position_names: string[];
+  visible_modules: string[];
+  last_login_at?: string | null;
+  password_changed_at?: string | null;
+}
+
+export interface PortalAuditLogItem {
+  id: number;
+  actor_employee_id: string;
+  actor_name: string;
+  category: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  detail: string;
+  approval_status: string;
+  created_at?: string | null;
+}
 
 export interface SubiUser {
   id: number;

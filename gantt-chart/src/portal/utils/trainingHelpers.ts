@@ -1,5 +1,6 @@
 import type {
   AssessmentRecordLite,
+  PortalProfile,
   TrainingAuthorization,
   TrainingInstrument,
   TrainingRecordItem,
@@ -7,6 +8,7 @@ import type {
 } from '../api/types';
 
 export interface TrainingCapabilities {
+  scope?: 'all' | 'dept' | 'self' | string;
   isAdmin: boolean;
   canManageUsers: boolean;
   canManageInstruments: boolean;
@@ -18,6 +20,42 @@ export interface TrainingCapabilities {
   canViewStatistics: boolean;
   canViewExpiring: boolean;
   canImportAndLogs: boolean;
+}
+
+export function getTrainingCapabilitiesFromPortal(
+  profile: PortalProfile | null | undefined
+): TrainingCapabilities {
+  const tc = profile?.training_capabilities;
+  if (!tc) {
+    return {
+      scope: 'self',
+      isAdmin: false,
+      canManageUsers: false,
+      canManageInstruments: false,
+      canManageSubjects: false,
+      canManageTrainingRecords: false,
+      canManageAssessments: false,
+      canManageAuthorizations: false,
+      canViewMaintenance: false,
+      canViewStatistics: false,
+      canViewExpiring: false,
+      canImportAndLogs: false,
+    };
+  }
+  return {
+    scope: tc.scope,
+    isAdmin: tc.is_admin,
+    canManageUsers: tc.can_manage_users,
+    canManageInstruments: tc.can_manage_instruments,
+    canManageSubjects: tc.can_manage_subjects,
+    canManageTrainingRecords: tc.can_manage_training_records,
+    canManageAssessments: tc.can_manage_assessments,
+    canManageAuthorizations: tc.can_manage_authorizations,
+    canViewMaintenance: tc.can_view_maintenance,
+    canViewStatistics: tc.can_view_statistics,
+    canViewExpiring: tc.can_view_expiring,
+    canImportAndLogs: tc.can_import_and_logs || tc.can_view_audit_logs,
+  };
 }
 
 export function getTrainingCapabilities(user: TrainingUser | null): TrainingCapabilities {

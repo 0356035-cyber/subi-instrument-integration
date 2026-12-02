@@ -26,6 +26,7 @@ import type {
   TrainingRecordItem,
   TrainingUser,
 } from './portal/api/types';
+import { ForceChangePasswordView } from './portal/components/ForceChangePasswordView';
 import { LoginView } from './portal/components/LoginView';
 import { PortalShell } from './portal/components/PortalShell';
 import { DashboardPage } from './portal/pages/DashboardPage';
@@ -36,6 +37,9 @@ const DocumentsPage = lazy(() =>
 );
 const GanttPage = lazy(() =>
   import('./portal/pages/GanttPage').then((m) => ({ default: m.GanttPage }))
+);
+const OrgAdminPage = lazy(() =>
+  import('./portal/pages/OrgAdminPage').then((m) => ({ default: m.OrgAdminPage }))
 );
 const ProjectsPage = lazy(() =>
   import('./portal/pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage }))
@@ -51,7 +55,14 @@ const WorklogsPage = lazy(() =>
 );
 
 export default function App() {
-  const { initializing, subiToken, trainingToken, bootstrap } = useAuthStore();
+  const {
+    initializing,
+    portalToken,
+    portalProfile,
+    visibleModules,
+    bootstrap,
+  } = useAuthStore();
+
   const [route, setRoute] = useState<PortalRoute>('dashboard');
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
   const [docInitialCategory, setDocInitialCategory] = useState<string | undefined>(undefined);
@@ -74,46 +85,47 @@ export default function App() {
     void bootstrap();
   }, [bootstrap]);
 
+  // Keep active route strictly within user's authorized visibleModules
+  useEffect(() => {
+    if (visibleModules.length > 0 && !visibleModules.includes(route)) {
+      setRoute('dashboard');
+    }
+  }, [visibleModules, route]);
+
+  const canSeeProjects = visibleModules.includes('projects');
+  const canViewExpiring = Boolean(portalProfile?.training_capabilities.can_view_expiring);
+
   const refreshAll = useCallback(async () => {
-    if (!subiToken) return;
+    if (!portalToken || !portalProfile || portalProfile.must_change_password) return;
     setLoading(true);
     try {
       const [projRes, docsRes, bffInstRes] = await Promise.allSettled([
-        listProjects(subiToken),
-        listDocuments(subiToken, { general_only: 'true' }),
-        listBffTrainingInstruments(subiToken),
+        canSeeProjects ? listProjects(portalToken) : Promise.resolve([]),
+        listDocuments(portalToken, { general_only: 'true' }),
+        listBffTrainingInstruments(portalToken),
       ]);
       if (projRes.status === 'fulfilled') setProjects(projRes.value);
       if (docsRes.status === 'fulfilled') setGeneralDocs(docsRes.value);
       if (bffInstRes.status === 'fulfilled') setBffInstruments(bffInstRes.value);
 
-      if (trainingToken) {
-        const [uRes, iRes, aRes, eRes, tRecRes, assessRes] = await Promise.allSettled([
-          listTrainingUsers(trainingToken),
-          listTrainingInstruments(trainingToken),
-          listTrainingAuthorizations(trainingToken),
-          listExpiringAuthorizations(trainingToken, 30),
-          listTrainingRecordsLite(trainingToken),
-          listAssessmentRecordsLite(trainingToken),
-        ]);
-        if (uRes.status === 'fulfilled') setTrainingUsers(uRes.value);
-        if (iRes.status === 'fulfilled') setTrainingInstruments(iRes.value);
-        if (aRes.status === 'fulfilled') setTrainingAuthorizations(aRes.value);
-        if (eRes.status === 'fulfilled') setExpiringAuths(eRes.value);
-        if (tRecRes.status === 'fulfilled') setTrainingRecords(tRecRes.value);
-        if (assessRes.status === 'fulfilled') setAssessments(assessRes.value);
-      } else {
-        setTrainingUsers([]);
-        setTrainingInstruments([]);
-        setTrainingAuthorizations([]);
-        setExpiringAuths([]);
-        setTrainingRecords([]);
-        setAssessments([]);
-      }
+      const [uRes, iRes, aRes, eRes, tRecRes, assessRes] = await Promise.allSettled([
+        listTrainingUsers(portalToken),
+        listTrainingInstruments(portalToken),
+        listTrainingAuthorizations(portalToken),
+        canViewExpiring ? listExpiringAuthorizations(portalToken, 30) : Promise.resolve([]),
+        listTrainingRecordsLite(portalToken),
+        listAssessmentRecordsLite(portalToken),
+      ]);
+      if (uRes.status === 'fulfilled') setTrainingUsers(uRes.value);
+      if (iRes.status === 'fulfilled') setTrainingInstruments(iRes.value);
+      if (aRes.status === 'fulfilled') setTrainingAuthorizations(aRes.value);
+      if (eRes.status === 'fulfilled') setExpiringAuths(eRes.value);
+      if (tRecRes.status === 'fulfilled') setTrainingRecords(tRecRes.value);
+      if (assessRes.status === 'fulfilled') setAssessments(assessRes.value);
     } finally {
       setLoading(false);
     }
-  }, [subiToken, trainingToken]);
+  }, [portalToken, portalProfile, canSeeProjects, canViewExpiring]);
 
   useEffect(() => {
     void refreshAll();
@@ -135,20 +147,30 @@ export default function App() {
     );
   }
 
-  if (!subiToken) {
+  if (!portalToken || !portalProfile) {
     return <LoginView />;
   }
+
+  if (portalProfile.must_change_password) {
+    return <ForceChangePasswordView />;
+  }
+
+  const safeNavigate = (next: PortalRoute) => {
+    if (visibleModules.length > 0 && !visibleModules.includes(next)) {
+      setRoute('dashboard');
+      return;
+    }
+    setRoute(next);
+    if (next !== 'projects') setSelectedProjectId(null);
+    if (next !== 'documents') setDocInitialCategory(undefined);
+    else setDocInitialCategory('全部');
+  };
 
   return (
     <PortalShell
       activeRoute={route}
-      onNavigate={(next) => {
-        setRoute(next);
-        if (next !== 'projects') setSelectedProjectId(null);
-        if (next !== 'documents') setDocInitialCategory(undefined);
-        else setDocInitialCategory('全部');
-      }}
-      projectCount={projects.length}
+      onNavigate={safeNavigate}
+      projectCount={canSeeProjects ? projects.length : undefined}
       docCount={generalDocs.length}
       expiringCount={expiringAuths.length}
     >
@@ -163,8 +185,9 @@ export default function App() {
           trainingAuthorizations={trainingAuthorizations}
           expiringAuths={expiringAuths}
           onRefresh={() => void refreshAll()}
-          onNavigate={(next) => setRoute(next)}
+          onNavigate={safeNavigate}
           onOpenProject={(pid) => {
+            if (!canSeeProjects) return;
             setSelectedProjectId(pid);
             setRoute('projects');
           }}
@@ -182,7 +205,7 @@ export default function App() {
           </div>
         }
       >
-        {route === 'projects' && (
+        {route === 'projects' && canSeeProjects && (
           <ProjectsPage
             projects={projects}
             loading={loading}
@@ -201,7 +224,9 @@ export default function App() {
           />
         )}
 
-        {route === 'schedule' && <SchedulePage projects={projects} />}
+        {route === 'schedule' && visibleModules.includes('schedule') && (
+          <SchedulePage projects={projects} />
+        )}
 
         {route === 'worklogs' && <WorklogsPage projects={projects} />}
 
@@ -219,7 +244,9 @@ export default function App() {
           />
         )}
 
-        {route === 'gantt' && <GanttPage />}
+        {route === 'gantt' && visibleModules.includes('gantt') && <GanttPage />}
+
+        {route === 'org_admin' && visibleModules.includes('org_admin') && <OrgAdminPage />}
       </Suspense>
     </PortalShell>
   );
