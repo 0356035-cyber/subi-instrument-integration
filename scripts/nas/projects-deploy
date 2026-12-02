@@ -40,13 +40,69 @@ STAMP="$(date +%Y-%m-%d_%H%M%S)"
 LOG_FILE="$LOG_DIR/deploy_$STAMP.log"
 exec > >(tee "$LOG_FILE") 2>&1
 
+backup_sqlite_db() {
+  local container_name="$1"
+  local container_db_path="$2"
+  local host_db_path="$3"
+  local backup_db_path="$4"
+  local tmp_name=".pre_update_backup_${STAMP}.db"
+  local host_data_dir
+  host_data_dir="$(dirname "$host_db_path")"
+  local host_tmp_path="${host_data_dir}/${tmp_name}"
+  local container_tmp_path="/app/data/${tmp_name}"
+
+  rm -f "$host_tmp_path"
+
+  if docker ps --format '{{.Names}}' | grep -qx "$container_name"; then
+    echo "Online SQLite backup (WAL-safe) via container '$container_name'..."
+    if docker exec "$container_name" python -c "
+import sqlite3, sys
+src_path, dst_path = sys.argv[1], sys.argv[2]
+src = sqlite3.connect(src_path, timeout=30)
+dst = sqlite3.connect(dst_path)
+try:
+    src.backup(dst)
+    row = dst.execute('PRAGMA integrity_check').fetchone()
+    if not row or row[0] != 'ok':
+        raise RuntimeError(f'integrity_check failed: {row}')
+finally:
+    dst.close()
+    src.close()
+print('SQLite online backup & integrity_check OK:', dst_path)
+" "$container_db_path" "$container_tmp_path"; then
+      mv -f "$host_tmp_path" "$backup_db_path"
+      return 0
+    else
+      rm -f "$host_tmp_path"
+      echo "ERROR: Online SQLite backup failed for $container_name"
+      return 1
+    fi
+  else
+    echo "Container '$container_name' is not running; copying database and any WAL sidecars..."
+    cp -a "$host_db_path" "$backup_db_path"
+    [[ -f "${host_db_path}-wal" ]] && cp -a "${host_db_path}-wal" "${backup_db_path}-wal"
+    [[ -f "${host_db_path}-shm" ]] && cp -a "${host_db_path}-shm" "${backup_db_path}-shm"
+    return 0
+  fi
+}
+
 echo "=== NAS deployment started: $(date -Is) ==="
 BACKUP_DIR="$TARGET/backups/pre_update_$STAMP"
 mkdir -p "$BACKUP_DIR"
 
 echo "Creating data and runtime configuration backup: $BACKUP_DIR"
-cp -a "$TARGET/subi_knowledge_platform/data/subi_knowledge.db" "$BACKUP_DIR/subi_knowledge.db"
-cp -a "$TARGET/instrument-training-home/data/instrument_training.db" "$BACKUP_DIR/instrument_training.db"
+backup_sqlite_db \
+  "subi_backend" \
+  "/app/data/subi_knowledge.db" \
+  "$TARGET/subi_knowledge_platform/data/subi_knowledge.db" \
+  "$BACKUP_DIR/subi_knowledge.db"
+
+backup_sqlite_db \
+  "instrument_train_backend" \
+  "/app/data/instrument_training.db" \
+  "$TARGET/instrument-training-home/data/instrument_training.db" \
+  "$BACKUP_DIR/instrument_training.db"
+
 cp -a "$TARGET/subi_knowledge_platform/.env" "$BACKUP_DIR/subi_knowledge_platform.env"
 cp -a "$TARGET/subi_knowledge_platform/.env.integration" "$BACKUP_DIR/subi_knowledge_platform.env.integration"
 cp -a "$TARGET/instrument-training-home/.env" "$BACKUP_DIR/instrument_training.env"
@@ -64,18 +120,20 @@ docker compose -f docker-compose.yml -f docker-compose.zspace.yml up -d --no-bui
 echo "Recreating gantt nginx so bind-mounted dist and nginx.conf take effect"
 docker compose -f docker-compose.yml -f docker-compose.zspace.yml up -d --no-build --force-recreate gantt-chart
 
-echo "Waiting for backend health checks"
+echo "Waiting for backend and portal proxy health checks"
 for attempt in $(seq 1 24); do
   if docker exec instrument_train_backend python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=10)" >/dev/null 2>&1 \
-    && docker exec subi_backend python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=10)" >/dev/null 2>&1; then
-    echo "Backend health checks passed on attempt $attempt."
+    && docker exec subi_backend python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=10)" >/dev/null 2>&1 \
+    && docker exec gantt_chart wget -qO- http://127.0.0.1/api/health >/dev/null 2>&1 \
+    && docker exec gantt_chart wget -qO- http://127.0.0.1/training-api/routes >/dev/null 2>&1; then
+    echo "All backend and portal proxy health checks passed on attempt $attempt."
     break
   fi
 
   if [[ "$attempt" -eq 24 ]]; then
-    echo "Backend health checks did not become ready within 120 seconds."
+    echo "Health checks did not become ready within 120 seconds."
     docker compose -f docker-compose.yml -f docker-compose.zspace.yml ps
-    docker compose -f docker-compose.yml -f docker-compose.zspace.yml logs --tail 100 subi-backend instrument-training-home-backend
+    docker compose -f docker-compose.yml -f docker-compose.zspace.yml logs --tail 100 subi-backend instrument-training-home-backend gantt-chart
     exit 1
   fi
 

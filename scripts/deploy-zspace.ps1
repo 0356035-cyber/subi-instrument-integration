@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 param(
     [string]$NasAlias = "nas-projects",
     [string]$RemoteArtifactDir = "/tmp/projects-deploy",
@@ -7,6 +7,7 @@ param(
     [int]$SubiApiPort = 18001,
     [int]$TrainingUiPort = 8501,
     [int]$SubiUiPort = 8510,
+    [int]$PortalUiPort = 8520,
     [string]$DeploymentConfirmation = ""
 )
 
@@ -45,10 +46,12 @@ foreach ($requiredPath in @(
     (Join-Path $projectRoot "docker-compose.yml"),
     (Join-Path $projectRoot "docker-compose.zspace.yml"),
     (Join-Path $projectRoot "instrument-training-home\app\main.py"),
-    (Join-Path $projectRoot "subi_knowledge_platform\backend\main.py")
+    (Join-Path $projectRoot "subi_knowledge_platform\backend\main.py"),
+    (Join-Path $projectRoot "gantt-chart\dist\index.html"),
+    (Join-Path $projectRoot "gantt-chart\nginx.conf")
 )) {
     if (-not (Test-Path $requiredPath)) {
-        throw "This script must run from the projects integration workspace. Missing: $requiredPath"
+        throw "Required deployment file missing: $requiredPath (if gantt-chart\dist\index.html is missing, run 'npm run build' in gantt-chart first)."
     }
 }
 
@@ -86,7 +89,7 @@ try {
     Write-Host "[2/6] Exporting Docker images..."
     Invoke-Native -FailureMessage "Docker image export failed." -Command { docker save -o $imageArchive @images }
 
-    Write-Host "[3/6] Creating code package without business data or runtime configuration..."
+    Write-Host "[3/6] Creating code package without business data, runtime configuration, or local clutter..."
     $archiveSources = @(
         Get-ChildItem -Force -LiteralPath $projectRoot |
             Select-Object -ExpandProperty Name
@@ -106,14 +109,18 @@ try {
         "--exclude=venv", "--exclude=*/venv",
         "--exclude=node_modules", "--exclude=*/node_modules",
         "--exclude=terminals", "--exclude=.pytest_cache",
+        "--exclude=Log", "--exclude=userdata", "--exclude=temp",
+        "--exclude=mcps", "--exclude=.agents",
+        "--exclude=MDCx.config", "--exclude=config.json", "--exclude=highdpi_passthrough",
         "--exclude=docker-images-*.tar", "--exclude=projects-code-*.tar.gz",
-        "--exclude=projects-code-deploy.tar.gz", "--exclude=gantt-*-deploy*.tar.gz",
+        "--exclude=projects-code-deploy.tar.gz", "--exclude=gantt-*deploy*.tar.gz",
+        "--exclude=*.db", "--exclude=*.db-wal", "--exclude=*.db-shm",
         "-C", $projectRoot
     ) + $archiveSources
     Invoke-Native -FailureMessage "Code package creation failed." -Command { tar @tarArguments }
 
     $archiveEntries = @(tar -tzf $codeArchive)
-    if ($archiveEntries | Where-Object { $_ -match '(^|/)(data|uploads|backups)(/|$)|(^|/)\.env($|/)|(^|/)\.env\.integration$|(^|/)\.env\.tunnel$|(^|/)grok-proxy\.env$|\.db$' }) {
+    if ($archiveEntries | Where-Object { $_ -match '(^|/)(data|uploads|backups)(/|$)|(^|/)\.env($|/)|(^|/)\.env\.integration$|(^|/)\.env\.tunnel$|(^|/)grok-proxy\.env$|\.db(-wal|-shm)?$' }) {
         throw "Safety check failed: the code package contains business data or a runtime configuration file."
     }
 
@@ -142,6 +149,9 @@ Wait-HttpOk -Name "Training API" -Url "http://${NasAddress}:$TrainingApiPort/rea
 Wait-HttpOk -Name "Sub-I API" -Url "http://${NasAddress}:$SubiApiPort/health"
 Wait-HttpOk -Name "Training UI" -Url "http://${NasAddress}:$TrainingUiPort/"
 Wait-HttpOk -Name "Sub-I UI" -Url "http://${NasAddress}:$SubiUiPort/"
+Wait-HttpOk -Name "Unified Portal UI" -Url "http://${NasAddress}:$PortalUiPort/"
+Wait-HttpOk -Name "Portal -> Sub-I API" -Url "http://${NasAddress}:$PortalUiPort/api/health"
+Wait-HttpOk -Name "Portal -> Training API" -Url "http://${NasAddress}:$PortalUiPort/training-api/routes"
 
 Write-Host ""
 Write-Host "Deployment completed successfully."
